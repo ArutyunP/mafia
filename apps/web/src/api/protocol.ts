@@ -1,0 +1,530 @@
+/**
+ * Типы протокола §4.4.2, используемые клиентом лобби.
+ *
+ * Источник истины — `packages/server/src/protocol.ts`. Клиент не импортирует
+ * серверный пакет (он тянет Node-зависимости), поэтому нужное подмножество
+ * продублировано осознанно; при расхождении правится вместе с сервером.
+ */
+
+export type Role = 'civilian' | 'mafia' | 'don' | 'sheriff' | 'doctor';
+
+export type Phase =
+  | 'lobby'
+  | 'dealing'
+  | 'night'
+  | 'morning'
+  | 'day'
+  | 'vote'
+  | 'finished'
+  | 'night_intro'
+  | 'mafia_meet'
+  | 'mafia_shot'
+  | 'don_check'
+  | 'sheriff_check'
+  | 'doctor_heal'
+  | 'night_resolve';
+
+export type PlayMode = 'local' | 'remote';
+export type VotingMode = 'host' | 'app';
+
+export interface Settings {
+  playMode: PlayMode;
+  votingMode: VotingMode;
+  dayTimerSec: number;
+  revealEliminatedRole: boolean;
+  highlightAction: boolean;
+  vibration: boolean;
+}
+
+/** `mafia` — общее число чёрных, включая дона (§4.2.2). */
+export interface Composition {
+  mafia: number;
+  don: number;
+  sheriff: number;
+  doctor: number;
+  civilian: number;
+}
+
+export type ServerErrorCode =
+  | 'E_BAD_CODE'
+  | 'E_ROOM_FULL'
+  | 'E_GAME_STARTED'
+  | 'E_NICK_INVALID'
+  | 'E_PLAYER_COUNT'
+  | 'E_NOT_YOUR_TURN'
+  | 'E_PHASE_CLOSED'
+  | 'E_ALREADY_ACTED'
+  | 'E_ALREADY_VOTED'
+  | 'E_VOTE_CLOSED'
+  | 'E_TARGET_INVALID'
+  | 'E_COMPOSITION_INVALID'
+  | 'E_SETTINGS_INVALID'
+  | 'E_MODE_INVALID'
+  | 'E_FORBIDDEN'
+  | 'E_RATE_LIMIT'
+  | 'E_NOT_FOUND'
+  | 'E_CARD_LIMIT_REACHED'
+  | 'E_STATE_INVALID'
+  | 'E_SERVER';
+
+export interface ErrorPayload {
+  code: ServerErrorCode;
+  message: string;
+  details?: string[];
+}
+
+export type AckResult<T> = { ok: true; data: T } | { ok: false; error: ErrorPayload };
+export type Ack<T> = (result: AckResult<T>) => void;
+
+export interface PlayerView {
+  id: string;
+  nick: string;
+  seat: number;
+  connected: boolean;
+}
+
+export interface MeView {
+  id: string;
+  seat: number | null;
+  isHost: boolean;
+}
+
+export interface GameInfo {
+  gameId: string;
+  phase: Phase;
+  roundNo: number;
+  deadlineAt: number | null;
+}
+
+/** Публичное состояние комнаты без ролей. */
+export interface RoomStatePayload {
+  code: string;
+  status: 'open' | 'closed';
+  settings: Settings;
+  compositionPreview: Composition;
+  compositionWarnings: string[];
+  players: PlayerView[];
+  me: MeView | null;
+  game: GameInfo | null;
+}
+
+export interface RoomCreatedPayload {
+  code: string;
+  joinUrl: string;
+  hostToken: string;
+}
+
+export interface JoinedPayload {
+  playerToken: string;
+  state: RoomStatePayload;
+}
+
+export interface HostResumePayload {
+  state: RoomStatePayload;
+}
+
+export interface TeammateView {
+  seat: number;
+  nick: string;
+  isDon: boolean;
+}
+
+export interface RoleAssignedPayload {
+  role: Role;
+  roleName: string;
+  teammates?: TeammateView[];
+}
+
+export type CardViewMode = 'first' | 'repeat';
+
+/** Состояние карты игрока для восстановления после перезагрузки. */
+export interface PlayerCardState {
+  views: number;
+  limit: number;
+  granted: boolean;
+  pending: boolean;
+  canRequest: boolean;
+  retryAfterMs: number;
+}
+
+export interface CardRevealResult {
+  mode: CardViewMode;
+  views: number;
+  limit: number;
+}
+
+export interface CardRequestResult {
+  status: 'pending' | 'granted';
+  retryAfterMs: number;
+}
+
+export interface PhaseChangedPayload {
+  phaseId: string;
+  phase: Phase;
+  roundNo: number;
+  deadlineAt: number | null;
+  durationMs: number;
+  nextPhase: Phase | null;
+}
+
+export type CheckAnswer = 'mafia' | 'civilian' | 'sheriff' | 'not_sheriff';
+
+export type NightActionKind = 'mafia_shot' | 'don_check' | 'sheriff_check' | 'doctor_heal';
+
+/** `action:options` — только актору текущей ночной подфазы. */
+export interface ActionOptionsPayload {
+  phaseId: string;
+  phase: Phase;
+  /** Номера живых мест, доступных для выбора (без имён). */
+  seats: number[];
+  disabledSeats: number[];
+  disabledReasons: Record<string, string>;
+  nickBySeat: Record<string, string> | null;
+  canSkip: boolean;
+  deadlineAt: number | null;
+  selectedSeat: number | null;
+}
+
+/** `action:accepted` — подтверждение выбора только актору. */
+export interface ActionAcceptedPayload {
+  phaseId: string;
+  targetSeat: number | null;
+}
+
+/** `check:result` — ответ проверки только проверяющему. */
+export interface CheckResultPayload {
+  phaseId: string;
+  targetSeat: number;
+  answer: CheckAnswer;
+}
+
+export interface HostActionEntry {
+  seat: number;
+  nick: string;
+  role: Role;
+  done: boolean;
+  targetSeat: number | null;
+  answer: CheckAnswer | null;
+}
+
+/** `host:actions_state` — прогресс подфазы, только ведущему. */
+export interface HostActionsStatePayload {
+  phaseId: string;
+  phase: Phase;
+  roundNo: number;
+  deadlineAt: number | null;
+  expected: HostActionEntry[];
+  doneCount: number;
+  waitingCount: number;
+}
+
+export interface NightVoteSummary {
+  actorSeat: number;
+  targetSeat: number | null;
+}
+
+export interface NightCheckSummary {
+  kind: 'don_check' | 'sheriff_check';
+  actorSeat: number;
+  targetSeat: number;
+  answer: CheckAnswer;
+}
+
+/** `host:night_result` — полная картина ночи, только ведущему. */
+export interface NightResultPayload {
+  phaseId: string;
+  roundNo: number;
+  shotSeat: number | null;
+  killedSeat: number | null;
+  healedSeat: number | null;
+  healed: boolean;
+  cancelled: boolean;
+  tie: boolean;
+  missed: boolean;
+  donDecided: boolean;
+  votes: NightVoteSummary[];
+  checks: NightCheckSummary[];
+}
+
+/** `morning:result` — итог ночи для всех, без ролей. */
+export interface MorningResultPayload {
+  killedSeat: number | null;
+  healed: boolean;
+}
+
+/** Голос, введённый ведущим (H-6, `votingMode='host'`). */
+export interface HostVoteBallot {
+  voterSeat: number;
+  targetSeat: number | null;
+}
+
+/** `vote:state` — прогресс тура; ведущему места, игрокам только счётчик. */
+export interface VoteStatePayload {
+  ballotNo?: 1 | 2;
+  doubleExile?: boolean;
+  roundNo: number;
+  /** null — голосуют все живые; массив — только лидеры переголосования. */
+  candidates: number[] | null;
+  /** Номера живых мест — цели голосования (без ролей и ников). */
+  seats: number[];
+  /** Кто может голосовать в этом туре (для пульта ведущего). */
+  voterSeats: number[];
+  total: number;
+  votedCount: number;
+  deadlineAt: number | null;
+  closed: boolean;
+  /** Только ведущему. */
+  votedSeats?: number[];
+  /** Только ведущему: кого ещё ждём. */
+  notVotedSeats?: number[];
+  /** Только игроку: отдал ли он голос в этом туре. */
+  youVoted?: boolean;
+  /** Только игроку в remote: ники по местам (номеров на столе нет, UI-5). */
+  nickBySeat?: Record<string, string> | null;
+}
+
+/** Подтверждение принятого голоса (`vote:cast`). */
+export interface VoteCastPayload {
+  roundNo: number;
+  targetSeat: number | null;
+  abstain: boolean;
+}
+
+/** `day:timer` — только ведущему (§4.1.8, H-7); speakerSeat=null — таймер снят. */
+export interface DayTimerPayload {
+  speakerSeat: number | null;
+  endsAt: number | null;
+  paused: boolean;
+  expired: boolean;
+  durationSec: number;
+}
+
+/** `day:speaker` — игрокам: только номер говорящего, без отсчёта (Д-Т7). */
+export interface DaySpeakerPayload {
+  speakerSeat: number | null;
+}
+
+/** `vote:result` — всем: только итоги по местам, кто за кого — нет (Г-8). */
+export interface VoteResultPayload {
+  doubleExileQueued?: boolean;
+  roundNo: number;
+  eliminatedSeat: number | null;
+  tallies: Array<{ seat: number; count: number }>;
+  tie: boolean;
+  /** true — тур закончился равенством и будет переголосование среди лидеров. */
+  revote: boolean;
+}
+
+/** `player:eliminated` — всем; роль только при `revealEliminatedRole`. */
+export interface PlayerEliminatedPayload {
+  seat: number;
+  cause: 'night' | 'vote';
+  roundNo: number;
+  role?: Role;
+}
+
+export interface GameFinishedPayload {
+  winner: 'city' | 'mafia' | 'aborted';
+  gameId: string;
+  /** Длительность партии в секундах (H-8). */
+  durationSec: number;
+  roles: Array<{
+    seat: number;
+    nick: string;
+    role: Role;
+    alive: boolean;
+    eliminatedAtRound: number | null;
+  }>;
+}
+
+/** Один игрок в сохранённом итоге партии (H-9, §4.3). */
+export interface GameSummaryPlayer {
+  seat: number;
+  nick: string;
+  role: Role;
+  alive: boolean;
+  eliminatedAtRound: number | null;
+  /** Партия выиграна этим игроком. */
+  win: boolean;
+}
+
+/** Итог одной завершённой партии комнаты; читается из БД после рестарта. */
+export interface GameSummary {
+  gameId: string;
+  number: number;
+  winner: 'city' | 'mafia' | 'aborted';
+  durationSec: number;
+  startedAt: number;
+  finishedAt: number | null;
+  roles: GameSummaryPlayer[];
+}
+
+/** Агрегат по нику (lower + trim) за всё время; ники не уникальны. */
+export interface NickStatsPayload {
+  nick: string;
+  games: number;
+  wins: number;
+  asMafia: number;
+  asCity: number;
+  lastSeenAt: number;
+}
+
+/** `/api/games/:code/summary` — история комнаты и агрегат по её никам (H-9). */
+export interface RoomSummaryPayload {
+  code: string;
+  games: GameSummary[];
+  nicks: NickStatsPayload[];
+}
+
+export interface RoleRepeatPayload {
+  role: Role;
+  roleName: string;
+  grantedBy: 'host';
+}
+
+export interface MafiaTeamPayload {
+  teammates: TeammateView[];
+  deadlineAt: number | null;
+}
+
+export interface CardRequestPayload {
+  playerId: string;
+  seat: number;
+  nick: string;
+  views: number;
+  requestedAt: number;
+}
+
+export interface CardDeniedPayload {
+  reason: 'host_denied';
+}
+
+export interface CardViewEntry {
+  playerId: string;
+  seat: number;
+  nick: string;
+  views: number;
+  lastMode: CardViewMode | null;
+  lastViewedAt: number | null;
+  pendingRequest: boolean;
+}
+
+export interface CardViewsPayload {
+  gameId: string;
+  limit: number;
+  views: CardViewEntry[];
+}
+
+export interface ResumePlayerPayload extends JoinedPayload {
+  role: RoleAssignedPayload | null;
+  game: GameInfo | null;
+  card: PlayerCardState | null;
+  /** Сохранённое выбывание: экран P-10 восстанавливается после перезагрузки. */
+  eliminated: PlayerEliminatedPayload | null;
+}
+
+export interface GameStartedPayload {
+  gameId: string;
+  phase: Phase;
+  roundNo: number;
+  deadlineAt: number | null;
+  composition: Composition;
+  players: Array<{ id: string; nick: string; seat: number }>;
+}
+
+export interface LeavePayload {
+  left: true;
+}
+
+export interface PlayerJoinedPayload {
+  player: PlayerView;
+}
+
+export interface PlayerLeftPayload {
+  playerId: string;
+  seat: number;
+  nick: string;
+}
+
+export interface PlayerConnectionPayload {
+  playerId: string;
+  seat: number;
+  connected: boolean;
+}
+
+/** События клиента, зарегистрированные на шаге 2 (§4.4.1). */
+export interface ClientToServerEvents {
+  'host:create': (ack: Ack<RoomCreatedPayload>) => void;
+  'host:resume': (ack: Ack<HostResumePayload>) => void;
+  'host:kick': (payload: { playerId: string }, ack: Ack<RoomStatePayload>) => void;
+  'host:start': (ack: Ack<GameStartedPayload>) => void;
+  'host:new_game': (ack: Ack<RoomStatePayload>) => void;
+  'host:set_settings': (payload: { patch: Partial<Settings> }, ack: Ack<RoomStatePayload>) => void;
+  'host:set_composition': (
+    payload: Composition,
+    ack: Ack<{ state: RoomStatePayload; warnings: string[] }>,
+  ) => void;
+  'host:reorder': (payload: { order: string[] }, ack: Ack<RoomStatePayload>) => void;
+  'host:next': (ack: Ack<PhaseChangedPayload>) => void;
+  'host:vote_result': (
+    payload: { roundNo: number; votes: HostVoteBallot[] },
+    ack: Ack<VoteResultPayload>,
+  ) => void;
+  'vote:cast': (
+    payload: { roundNo: number; targetSeat: number | null; abstain: boolean },
+    ack: Ack<VoteCastPayload>,
+  ) => void;
+  'vote:close': (payload: { roundNo: number }, ack: Ack<VoteResultPayload>) => void;
+  'day:timer:start': (
+    payload: { playerId: string | null },
+    ack: Ack<DayTimerPayload | null>,
+  ) => void;
+  'day:timer:stop': (ack: Ack<DayTimerPayload | null>) => void;
+  'action:submit': (
+    payload: { phaseId?: string; targetSeat: number | null },
+    ack: Ack<ActionAcceptedPayload>,
+  ) => void;
+  'host:card_grant': (payload: { playerId: string }, ack: Ack<CardViewsPayload>) => void;
+  'host:card_deny': (payload: { playerId: string }, ack: Ack<CardViewsPayload>) => void;
+  'room:join': (payload: { code: string; nick: string }, ack: Ack<JoinedPayload>) => void;
+  'player:resume': (ack: Ack<ResumePlayerPayload>) => void;
+  'room:leave': (ack: Ack<LeavePayload>) => void;
+  'room:state': (ack: Ack<RoomStatePayload>) => void;
+  'card:reveal': (
+    payload: { mode: CardViewMode; holdMs: number },
+    ack: Ack<CardRevealResult>,
+  ) => void;
+  'card:request_repeat': (ack: Ack<CardRequestResult>) => void;
+}
+
+export interface ServerToClientEvents {
+  'room:created': (payload: RoomCreatedPayload) => void;
+  'room:state': (payload: RoomStatePayload) => void;
+  'player:joined': (payload: PlayerJoinedPayload) => void;
+  'player:left': (payload: PlayerLeftPayload) => void;
+  'player:connection': (payload: PlayerConnectionPayload) => void;
+  'role:assigned': (payload: RoleAssignedPayload) => void;
+  'role:repeat': (payload: RoleRepeatPayload) => void;
+  'game:started': (payload: GameStartedPayload) => void;
+  /** Ведущий подтвердил итоги: все возвращаются в лобби (шаг 9). */
+  'game:new': () => void;
+  'phase:changed': (payload: PhaseChangedPayload) => void;
+  'mafia:team': (payload: MafiaTeamPayload) => void;
+  'action:options': (payload: ActionOptionsPayload) => void;
+  'action:accepted': (payload: ActionAcceptedPayload) => void;
+  'check:result': (payload: CheckResultPayload) => void;
+  'host:actions_state': (payload: HostActionsStatePayload) => void;
+  'host:night_result': (payload: NightResultPayload) => void;
+  'morning:result': (payload: MorningResultPayload) => void;
+  'vote:state': (payload: VoteStatePayload) => void;
+  'vote:result': (payload: VoteResultPayload) => void;
+  'day:timer': (payload: DayTimerPayload) => void;
+  'day:speaker': (payload: DaySpeakerPayload) => void;
+  'player:eliminated': (payload: PlayerEliminatedPayload) => void;
+  'game:finished': (payload: GameFinishedPayload) => void;
+  'game:aborted': (payload: { reason: string }) => void;
+  'card:request': (payload: CardRequestPayload) => void;
+  'card:denied': (payload: CardDeniedPayload) => void;
+  'host:card_views': (payload: CardViewsPayload) => void;
+  error: (payload: ErrorPayload) => void;
+}

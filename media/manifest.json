@@ -1,0 +1,393 @@
+{
+  "version": "1.254f8823",
+  "hash": "254f88232670bd470e652e50b41dc4b0c2a2c6398d7288ab7babea9ff2be7b11",
+  "generatedAt": "2026-12-14T05:43:00.246Z",
+  "engine": {
+    "name": "silero",
+    "model": "v4_ru",
+    "speaker": "eugene",
+    "sampleRate": 48000,
+    "targetLufs": -16,
+    "truePeakDb": -1.5
+  },
+  "phrases": {
+    "P01": {
+      "text": "Добро пожаловать в игру. Раздайте карты и посмотрите свою роль.",
+      "file": "phrases/p01_welcome.m4a",
+      "ogg": "phrases/p01_welcome.ogg",
+      "durationMs": 3234,
+      "bytes": 87939,
+      "hash": "def3376f2432fbaa98ba0bb2c68111e3f7d1a765d16bfbd49e6cf635bbf7b5c1"
+    },
+    "P02": {
+      "text": "Город засыпает. Все закрывают глаза.",
+      "file": "phrases/p02_night.m4a",
+      "ogg": "phrases/p02_night.ogg",
+      "durationMs": 2207,
+      "bytes": 59101,
+      "hash": "e2f2240096468463616f736a3379b8aa645a4f27892aca7a12b1f616dafc293b"
+    },
+    "P03": {
+      "text": "Просыпается мафия. Мафия, откройте глаза и познакомьтесь.",
+      "file": "phrases/p03_mafia_meet.m4a",
+      "ogg": "phrases/p03_mafia_meet.ogg",
+      "durationMs": 3373,
+      "bytes": 88314,
+      "hash": "aaee9e35f649a62609e1bc7d0bfdcc0631cf66b85d9656c4bb58a19d1ea96390"
+    },
+    "P04": {
+      "text": "Мафия, выберите жертву.",
+      "file": "phrases/p04_mafia_shot.m4a",
+      "ogg": "phrases/p04_mafia_shot.ogg",
+      "durationMs": 1313,
+      "bytes": 34527,
+      "hash": "c7abd92f0fbec8fa9dedc9ad4a3a2690d8def2709e6350f70fe5ad799d649263"
+    },
+    "P05": {
+      "text": "Просыпается дон. Дон, проверьте: перед вами шериф или нет.",
+      "file": "phrases/p05_don.m4a",
+      "ogg": "phrases/p05_don.ogg",
+      "durationMs": 3708,
+      "bytes": 96396,
+      "hash": "ecdad7cbb80b02f871c868f49065fdbec638543563e27f00ae527d47b47a6634"
+    },
+    "P06": {
+      "text": "Просыпается шериф. Шериф, проверьте одного игрока.",
+      "file": "phrases/p06_sheriff.m4a",
+      "ogg": "phrases/p06_sheriff.ogg",
+      "durationMs": 2915,
+      "bytes": 77045,
+      "hash": "e835d3b0d8e6c1b0413a47fc1abd79b11d458b95bfe4c4f4761eae15fc825ccc"
+    },
+    "P07": {
+      "text": "Просыпается доктор. Доктор, кого вы лечите?",
+      "file": "phrases/p07_doctor.m4a",
+      "ogg": "phrases/p07_doctor.ogg",
+      "durationMs": 2593,
+      "bytes": 69989,
+      "hash": "0a3ddcb32bd6d65937f90d96e6ffda9364544f6624bc6661bddd1f54d4351a92"
+    },
+    "P08": {
+      "text": "Город просыпается. Откройте глаза.",
+      "file": "phrases/p08_morning.m4a",
+      "ogg": "phrases/p08_morning.ogg",
+      "durationMs": 2216,
+      "bytes": 59876,
+      "hash": "9943edc72b4e3c5ba2c21d410907024b230c1a5490b4f218260f1e7902e987cb"
+    },
+    "P09": {
+      "text": "Этой ночью был убит игрок",
+      "file": "phrases/p09_killed.m4a",
+      "ogg": "phrases/p09_killed.ogg",
+      "durationMs": 1402,
+      "bytes": 38867,
+      "hash": "4c2855c5853370766203a4531797c57953719642372f13727f07f63b7653853c"
+    },
+    "P10": {
+      "text": "Этой ночью никто не погиб.",
+      "file": "phrases/p10_no_kill.m4a",
+      "ogg": "phrases/p10_no_kill.ogg",
+      "durationMs": 1374,
+      "bytes": 38767,
+      "hash": "db035ecac55d886937eb9efd55587982ba5cdad43c460eed829e0fdc9f3ce989"
+    },
+    "P11": {
+      "text": "Наступает день. Обсуждение.",
+      "file": "phrases/p11_day.m4a",
+      "ogg": "phrases/p11_day.ogg",
+      "durationMs": 1947,
+      "bytes": 53699,
+      "hash": "f90ff466bfacae48cfd0ed670e385a4527d30ab6a597191ee11f9c0653eb4b8b"
+    },
+    "P12": {
+      "text": "Время обсуждения истекло. Выставляем кандидатов.",
+      "file": "phrases/p12_day_over.m4a",
+      "ogg": "phrases/p12_day_over.ogg",
+      "durationMs": 2795,
+      "bytes": 75942,
+      "hash": "a10803fbf632f2db6b810534082d7589c73692d6393c3acf159989fb8180cacf"
+    },
+    "P13": {
+      "text": "Голосование.",
+      "file": "phrases/p13_vote.m4a",
+      "ogg": "phrases/p13_vote.ogg",
+      "durationMs": 801,
+      "bytes": 21492,
+      "hash": "32054cd020f85a845895d1d033728b641e76f06b7ea614d272c4d10fa9745f9c"
+    },
+    "P14a": {
+      "text": "Игрок",
+      "file": "phrases/p14a_player.m4a",
+      "ogg": "phrases/p14a_player.ogg",
+      "durationMs": 444,
+      "bytes": 13439,
+      "hash": "9d912d0d7f718ae8c7955147dcb7ddea8a0d421e733638114bcd03a8b317af95"
+    },
+    "P14b": {
+      "text": "изгнан голосованием.",
+      "file": "phrases/p14b_eliminated.m4a",
+      "ogg": "phrases/p14b_eliminated.ogg",
+      "durationMs": 1212,
+      "bytes": 31995,
+      "hash": "7e76e187774d61e2e3d3866b32b46853ac8b6e839efc1225bc9041844614d844"
+    },
+    "P15": {
+      "text": "Голоса разделились. Переголосование.",
+      "file": "phrases/p15_revote.m4a",
+      "ogg": "phrases/p15_revote.ogg",
+      "durationMs": 2134,
+      "bytes": 56436,
+      "hash": "5c86698df2b89b0c7611769d8bdb82290c5c786c860b6323f398a8baeec4dffe"
+    },
+    "P16": {
+      "text": "Никто не изгнан.",
+      "file": "phrases/p16_no_elimination.m4a",
+      "ogg": "phrases/p16_no_elimination.ogg",
+      "durationMs": 914,
+      "bytes": 25238,
+      "hash": "b2e7220878e61d7642d2e9a8e961deae4e73d0f49fc233a9a2aab2699665f166"
+    },
+    "P17": {
+      "text": "Игра окончена. Победа города.",
+      "file": "phrases/p17_city_wins.m4a",
+      "ogg": "phrases/p17_city_wins.ogg",
+      "durationMs": 1908,
+      "bytes": 53469,
+      "hash": "a1b25301db2af65aecb785111094489438949961e837dc4b26ecd1ce63592240"
+    },
+    "P18": {
+      "text": "Игра окончена. Победа мафии.",
+      "file": "phrases/p18_mafia_wins.m4a",
+      "ogg": "phrases/p18_mafia_wins.ogg",
+      "durationMs": 1820,
+      "bytes": 49920,
+      "hash": "f4ae0bda876348d3ce2c8db258dbc7ff0c73f6ef60b64fc81704b4a761dadcfc"
+    },
+    "P19a": {
+      "text": "Мафия этой партии: игрок",
+      "file": "phrases/p19a_mafia_list.m4a",
+      "ogg": "phrases/p19a_mafia_list.ogg",
+      "durationMs": 1751,
+      "bytes": 45193,
+      "hash": "2f02a655789fa580527f512a816420571510ae3ddab00ed5a66de68f9b33feaa"
+    },
+    "P20": {
+      "text": "Партия остановлена ведущим.",
+      "file": "phrases/p20_aborted.m4a",
+      "ogg": "phrases/p20_aborted.ogg",
+      "durationMs": 1424,
+      "bytes": 37829,
+      "hash": "bd3ee1c0e7aa8fefcac29b8bd9b0ad8fc5d62913459b522f4421907a2bf5b845"
+    },
+    "P21": {
+      "text": "Внимание, говорит ведущий.",
+      "file": "phrases/p21_interrupt.m4a",
+      "ogg": "phrases/p21_interrupt.ogg",
+      "durationMs": 1345,
+      "bytes": 35985,
+      "hash": "748e73ac0c7f3683218dadb8a1471152118bab8ab17d08c87667047251841ba3"
+    },
+    "P22": {
+      "text": "Время вышло. Передайте слово следующему игроку.",
+      "file": "phrases/p22_timeout.m4a",
+      "ogg": "phrases/p22_timeout.ogg",
+      "durationMs": 2656,
+      "bytes": 70335,
+      "hash": "78846bfcb6bdc8ab7209ea4400d735c10c7769b3bd50b449f27178c4b0342098"
+    }
+  },
+  "numbers": {
+    "n01": {
+      "text": "один",
+      "file": "numbers/n01.m4a",
+      "ogg": "numbers/n01.ogg",
+      "durationMs": 398,
+      "bytes": 11940,
+      "hash": "e6a3995f7be306d3ed87cd983ef8eaea27bfd69790f2fa1c86fd0dc7e0043cee"
+    },
+    "n02": {
+      "text": "два",
+      "file": "numbers/n02.m4a",
+      "ogg": "numbers/n02.ogg",
+      "durationMs": 300,
+      "bytes": 9469,
+      "hash": "25138c15581d6a0ddcb478bd21d9cfdf790684ad6d02f4b27609751c2edd1aa8"
+    },
+    "n03": {
+      "text": "три",
+      "file": "numbers/n03.m4a",
+      "ogg": "numbers/n03.ogg",
+      "durationMs": 247,
+      "bytes": 8222,
+      "hash": "305387a9daf822c5b88baf98aaaf7676526b44d91f8aeba4abad860eabb049cc"
+    },
+    "n04": {
+      "text": "четыре",
+      "file": "numbers/n04.m4a",
+      "ogg": "numbers/n04.ogg",
+      "durationMs": 408,
+      "bytes": 12334,
+      "hash": "1b271addd1c0cfa8551651d2a4aa6c005ebf03f95e74acab4246b3a46e099304"
+    },
+    "n05": {
+      "text": "пять",
+      "file": "numbers/n05.m4a",
+      "ogg": "numbers/n05.ogg",
+      "durationMs": 301,
+      "bytes": 9842,
+      "hash": "44d9261db7e9132655e414e5c7819eb16dcece0df9bfb0261cbc66457b289077"
+    },
+    "n06": {
+      "text": "шесть",
+      "file": "numbers/n06.m4a",
+      "ogg": "numbers/n06.ogg",
+      "durationMs": 418,
+      "bytes": 11961,
+      "hash": "957158aae0e432ae9bb8e795d591004b0867a0c59fa01388d7374062e877ecaf"
+    },
+    "n07": {
+      "text": "семь",
+      "file": "numbers/n07.m4a",
+      "ogg": "numbers/n07.ogg",
+      "durationMs": 438,
+      "bytes": 12682,
+      "hash": "3fcdb0cdd96f0a44ddc9534efb2647c9a032fb445f34e14df99597cfd4440c76"
+    },
+    "n08": {
+      "text": "восемь",
+      "file": "numbers/n08.m4a",
+      "ogg": "numbers/n08.ogg",
+      "durationMs": 597,
+      "bytes": 16455,
+      "hash": "9ce07db1fb41b2f8e0dddb283a79bc76a7a2c4c4265deba7f144ffc55f08dbaa"
+    },
+    "n09": {
+      "text": "девять",
+      "file": "numbers/n09.m4a",
+      "ogg": "numbers/n09.ogg",
+      "durationMs": 533,
+      "bytes": 15267,
+      "hash": "664e812d9ea7ca1c38341dc4db19bc3e4f63e5899307f9ce55cbd6d8642b41d1"
+    },
+    "n10": {
+      "text": "десять",
+      "file": "numbers/n10.m4a",
+      "ogg": "numbers/n10.ogg",
+      "durationMs": 574,
+      "bytes": 16009,
+      "hash": "f0b3103ca1c42aeb2569589dac3de298b0e64bb6aa4eb03096e68095efa201c2"
+    },
+    "n11": {
+      "text": "одиннадцать",
+      "file": "numbers/n11.m4a",
+      "ogg": "numbers/n11.ogg",
+      "durationMs": 607,
+      "bytes": 17592,
+      "hash": "b0d37ce6fd6fe7b5bbafd4d58a74b680367a38310e42450ddb48dec2fc7d42ec"
+    },
+    "n12": {
+      "text": "двенадцать",
+      "file": "numbers/n12.m4a",
+      "ogg": "numbers/n12.ogg",
+      "durationMs": 597,
+      "bytes": 17672,
+      "hash": "f8f897704e11cf80d0541c871f5f29a9568f1f9f709de5b9d27774877e15f405"
+    },
+    "n13": {
+      "text": "тринадцать",
+      "file": "numbers/n13.m4a",
+      "ogg": "numbers/n13.ogg",
+      "durationMs": 575,
+      "bytes": 16606,
+      "hash": "7a7fbeb18c041916e93caccb56dea274dfd2aee23fc2ae6c1a06909844b34855"
+    },
+    "n14": {
+      "text": "четырнадцать",
+      "file": "numbers/n14.m4a",
+      "ogg": "numbers/n14.ogg",
+      "durationMs": 709,
+      "bytes": 20442,
+      "hash": "5e6a06df3ca59ff8451fcccc7357a24f4cac6c1eb025c3c1486432638937c617"
+    },
+    "n15": {
+      "text": "пятнадцать",
+      "file": "numbers/n15.m4a",
+      "ogg": "numbers/n15.ogg",
+      "durationMs": 573,
+      "bytes": 16901,
+      "hash": "2c0f5c9152d083a53637ef18b0383417e97e7bf20e43b37a659dc21d23b0156e"
+    },
+    "n16": {
+      "text": "шестнадцать",
+      "file": "numbers/n16.m4a",
+      "ogg": "numbers/n16.ogg",
+      "durationMs": 633,
+      "bytes": 17142,
+      "hash": "4df0166a39b481d51fe74c2102a0181ce287ab674c78e3a26bf2cafc70a5c6c3"
+    },
+    "n17": {
+      "text": "семнадцать",
+      "file": "numbers/n17.m4a",
+      "ogg": "numbers/n17.ogg",
+      "durationMs": 681,
+      "bytes": 19030,
+      "hash": "02e71cbddf3e0f1cca44d9b2e0b92a22e1f3ed20ae781265657bc961e541f96f"
+    },
+    "n18": {
+      "text": "восемнадцать",
+      "file": "numbers/n18.m4a",
+      "ogg": "numbers/n18.ogg",
+      "durationMs": 728,
+      "bytes": 20395,
+      "hash": "97e12289a0228e79701cb7bc1dd764d1e276b9a8093240209f688d600044f56d"
+    },
+    "n19": {
+      "text": "девятнадцать",
+      "file": "numbers/n19.m4a",
+      "ogg": "numbers/n19.ogg",
+      "durationMs": 751,
+      "bytes": 21168,
+      "hash": "a3bdebf6db98ecc75e23cace18ff4232d0aacbd079514044c397c77266802db0"
+    },
+    "n20": {
+      "text": "двадцать",
+      "file": "numbers/n20.m4a",
+      "ogg": "numbers/n20.ogg",
+      "durationMs": 507,
+      "bytes": 15148,
+      "hash": "1b0be82a56c43f0d3c0cd693d56a410dd5b46f81a3d303a8bb4c8520869bd3c4"
+    }
+  },
+  "music": {
+    "M1": {
+      "title": "Ночь",
+      "loop": true,
+      "seconds": 32,
+      "file": "music/m1_night.m4a",
+      "ogg": "music/m1_night.ogg",
+      "durationMs": 32000,
+      "bytes": 767081,
+      "hash": "52ccd02ad98528dba1328d448f1e0ca2d7c91900cdfe9a54057eb972008c8c58"
+    },
+    "M2": {
+      "title": "Тревога",
+      "loop": true,
+      "seconds": 24,
+      "file": "music/m2_alarm.m4a",
+      "ogg": "music/m2_alarm.ogg",
+      "durationMs": 24000,
+      "bytes": 602529,
+      "hash": "4e5e8cf926947bfe1c513465cfcad2783e4147d90068139a8389e96f4453d93c"
+    },
+    "M3": {
+      "title": "Финал",
+      "loop": false,
+      "seconds": 36,
+      "file": "music/m3_final.m4a",
+      "ogg": "music/m3_final.ogg",
+      "durationMs": 36000,
+      "bytes": 921329,
+      "hash": "cae6a50ec1493c5bd5623c4e0c448cc203385fbb3540ecab8411a9a2784da0dc"
+    }
+  }
+}

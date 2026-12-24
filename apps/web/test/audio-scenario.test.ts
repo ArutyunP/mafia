@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import {
+  finalPhrases,
+  mafiaListPhrases,
+  morningPhrases,
+  phaseAudio,
+  remotePhaseAudio,
+  voteResultPhrases,
+} from '../src/lib/audio-scenario';
+import { numberPhraseId } from '../src/lib/audio';
+import { PHRASE_CATALOG } from '../src/lib/phrase-catalog';
+
+describe('фразы по фазам (§4.6.2)', () => {
+  it('ночь идёт под M1, утро и день — без музыки', () => {
+    expect(phaseAudio('night_intro', { roundNo: 1, mafiaCount: 3 })).toEqual({
+      phrases: ['P02'],
+      music: 'M1',
+    });
+    expect(phaseAudio('mafia_shot', { roundNo: 1, mafiaCount: 3 })).toEqual({
+      phrases: ['P04'],
+      music: 'M1',
+    });
+    expect(phaseAudio('morning', { roundNo: 1, mafiaCount: 3 })).toEqual({
+      phrases: ['P08'],
+      music: null,
+    });
+    expect(phaseAudio('day', { roundNo: 1, mafiaCount: 3 })).toEqual({
+      phrases: ['P11'],
+      music: null,
+    });
+  });
+
+  it('знакомство мафии звучит только в первую ночь и при двух и более мафиози', () => {
+    expect(phaseAudio('mafia_meet', { roundNo: 1, mafiaCount: 2 }).phrases).toEqual(['P03']);
+    expect(phaseAudio('mafia_meet', { roundNo: 1, mafiaCount: 1 }).phrases).toEqual([]);
+    expect(phaseAudio('mafia_meet', { roundNo: 2, mafiaCount: 2 }).phrases).toEqual([]);
+  });
+
+  it('голосование включает M2, финал — M3', () => {
+    expect(phaseAudio('vote', { roundNo: 1, mafiaCount: 3 }).music).toBe('M2');
+    expect(phaseAudio('finished', { roundNo: 1, mafiaCount: 3 }).music).toBe('M3');
+    expect(phaseAudio('night_resolve', { roundNo: 1, mafiaCount: 3 }).music).toBe('M1');
+  });
+});
+
+describe('звук на устройстве игрока (§4.6.5)', () => {
+  it('в remote игрок слышит подфазу, в local — только ведущий', () => {
+    expect(remotePhaseAudio(true, 'night_intro', { roundNo: 1, mafiaCount: 2 })).toEqual({
+      phrases: ['P02'],
+      music: 'M1',
+    });
+    expect(remotePhaseAudio(false, 'night_intro', { roundNo: 1, mafiaCount: 2 })).toBeNull();
+  });
+
+  it('в remote голосование идёт под M2, финал — под M3', () => {
+    expect(remotePhaseAudio(true, 'vote', { roundNo: 2, mafiaCount: 2 })?.music).toBe('M2');
+    expect(remotePhaseAudio(true, 'finished', { roundNo: 2, mafiaCount: 2 })?.music).toBe('M3');
+  });
+});
+
+describe('номера мест', () => {  it('добивает номер до двух цифр', () => {
+    expect(numberPhraseId(1)).toBe('n01');
+    expect(numberPhraseId(9)).toBe('n09');
+    expect(numberPhraseId(12)).toBe('n12');
+    expect(numberPhraseId(20)).toBe('n20');
+  });
+});
+
+describe('утро и голосование', () => {
+  it('итог ночи: фраза и номер или «никто не погиб»', () => {
+    expect(morningPhrases(4)).toEqual(['P09', 'n04']);
+    expect(morningPhrases(null)).toEqual(['P10']);
+  });
+
+  it('итог голосования различает изгнание, равенство и «никого»', () => {
+    expect(
+      voteResultPhrases({ roundNo: 1, eliminatedSeat: 3, tallies: [], tie: false, revote: false }),
+    ).toEqual(['P14a', 'n03', 'P14b']);
+    expect(
+      voteResultPhrases({ roundNo: 1, eliminatedSeat: null, tallies: [], tie: true, revote: false }),
+    ).toEqual(['P15']);
+    expect(
+      voteResultPhrases({
+        roundNo: 1,
+        eliminatedSeat: null,
+        tallies: [],
+        tie: false,
+        revote: false,
+      }),
+    ).toEqual(['P16']);
+  });
+});
+
+describe('финал и мафия', () => {
+  it('победитель и остановка партии', () => {
+    expect(finalPhrases('city')).toEqual(['P17']);
+    expect(finalPhrases('mafia')).toEqual(['P18']);
+    expect(finalPhrases('aborted')).toEqual(['P20']);
+  });
+
+  it('список мафии — по возрастанию мест', () => {
+    expect(mafiaListPhrases([2, 5])).toEqual(['P19a', 'n02', 'n05']);
+    expect(mafiaListPhrases([])).toEqual([]);
+  });
+});
+
+describe('каталог фраз для кнопки «повторить»', () => {
+  it('содержит все озвученные P-фразы без дублей', () => {
+    const ids = PHRASE_CATALOG.map((phrase) => phrase.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const required of ['P01', 'P08', 'P11', 'P12', 'P14a', 'P19a', 'P21', 'P22']) {
+      expect(ids).toContain(required);
+    }
+    expect(PHRASE_CATALOG.every((phrase) => phrase.label.length > 0)).toBe(true);
+  });
+});

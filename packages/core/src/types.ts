@@ -1,0 +1,284 @@
+/**
+ * Типы игрового ядра. Ядро — чистый TypeScript: ни Socket.IO, ни БД, ни DOM.
+ */
+
+/** Роли MVP (§4.1 апроува, «базовые роли»). */
+export type Role = 'civilian' | 'mafia' | 'don' | 'sheriff' | 'doctor';
+
+/** Основные состояния партии (§4.1.2). */
+export type MainPhase = 'lobby' | 'dealing' | 'night' | 'morning' | 'day' | 'vote' | 'finished';
+
+/** Ночные подфазы в фиксированном порядке (§4.1.3). */
+export type NightPhase =
+  | 'night_intro'
+  | 'mafia_meet'
+  | 'mafia_shot'
+  | 'don_check'
+  | 'sheriff_check'
+  | 'doctor_heal'
+  | 'night_resolve';
+
+/** Полный список фаз из §4.1.2–4.1.3. */
+export type Phase = MainPhase | NightPhase;
+
+export type PlayMode = 'local' | 'remote';
+export type VotingMode = 'host' | 'app';
+export type Winner = 'city' | 'mafia' | 'aborted';
+
+/** Адресность доменного события: всем, только ведущему или конкретному игроку. */
+export type Visibility = 'all' | 'host' | `player:${string}`;
+
+export interface Settings {
+  playMode: PlayMode;
+  votingMode: VotingMode;
+  dayTimerSec: number;
+  revealEliminatedRole: boolean;
+  highlightAction: boolean;
+  vibration: boolean;
+}
+
+/** Игрок в лобби до старта партии. */
+export interface Player {
+  id: string;
+  nick: string;
+}
+
+/** Игрок внутри партии: место, роль, признак жизни. */
+export interface GamePlayer extends Player {
+  seat: number;
+  role: Role;
+  alive: boolean;
+  eliminatedAtRound: number | null;
+  eliminatedCause: 'night' | 'vote' | null;
+}
+
+/** Состав ролей; `mafia` — общее число чёрных, включая дона (§4.2.2). */
+export interface Composition {
+  mafia: number;
+  don: number;
+  sheriff: number;
+  doctor: number;
+  civilian: number;
+}
+
+export type CheckAnswer = 'mafia' | 'civilian' | 'sheriff' | 'not_sheriff';
+
+export interface CheckResult {
+  targetId: string;
+  targetSeat: number;
+  answer: CheckAnswer;
+}
+
+export interface MafiaVote {
+  actorId: string;
+  targetId: string | null;
+}
+
+export interface NightResult {
+  /** Выбранная мафией цель; null — промах. */
+  shotTargetId: string | null;
+  /** Фактически погибший; null — никто. */
+  killedId: string | null;
+  /** Лечение пришлось на цель выстрела. */
+  healed: boolean;
+  /** Выстрел отменён лечением. */
+  cancelled: boolean;
+  /** Равенство голосов мафии без дона. */
+  tie: boolean;
+  /** Выстрела не было. */
+  missed: boolean;
+  /** Жертву определил дон при расколе. */
+  donDecided: boolean;
+}
+
+export interface NightState {
+  mafiaVotes: MafiaVote[];
+  donCheck: CheckResult | null;
+  sheriffCheck: CheckResult | null;
+  doctorHealTargetId: string | null;
+  /** Доктор отправил ход: лечение или осознанный пропуск. */
+  doctorActed: boolean;
+  resolved: NightResult | null;
+}
+
+export interface Vote {
+  voterId: string;
+  targetId: string | null;
+  abstain: boolean;
+}
+
+export interface VoteResult {
+  eliminatedId: string | null;
+  tallies: Array<{ seat: number; count: number }>;
+  tie: boolean;
+  roundNo: number;
+  /** Нужно переголосование среди лидеров. */
+  revote: boolean;
+}
+
+export interface VoteState {
+  ballotNo: 1 | 2;
+  doubleExile: boolean;
+  /** Тур голосования: 1 — обычное, 2 — переголосование. */
+  roundNo: number;
+  /** null — голосуют все живые; массив — только лидеры переголосования. */
+  candidates: string[] | null;
+  votes: Vote[];
+  result: VoteResult | null;
+  revote: boolean;
+  closed: boolean;
+}
+
+/** Таймер речи одного игрока (§4.1.8, Д-Т1…Д-Т7). */
+export interface DayTimer {
+  speakerId: string;
+  /** Момент окончания речи; при паузе сохраняется прежним. */
+  endsAt: number;
+  /** Партия/таймер на паузе: отсчёт остановлен, слово остаётся за говорящим. */
+  paused: boolean;
+  /** Время вышло; ждём перезапуска ведущим. */
+  expired: boolean;
+}
+
+/** Полное состояние партии. Авторитетно только на сервере (§4.1.1, Я-1). */
+export interface GameState {
+  gameId: string;
+  phase: Phase;
+  phaseId: string;
+  /** Номер ночи/дня, с 1. */
+  round: number;
+  players: GamePlayer[];
+  settings: Settings;
+  composition: Composition;
+  compositionWarnings: string[];
+  seq: number;
+  winner: Winner | null;
+  paused: boolean;
+  /** Дедлайн текущей подфазы; задаётся командой, не часами внутри ядра. */
+  deadlineAt: number | null;
+  startedAt: number;
+  night: NightState;
+  vote: VoteState | null;
+  doubleExilePending: boolean;
+  /** Идёт ли таймер речи; null — не запущен или остановлен. */
+  dayTimer: DayTimer | null;
+  /** Последний говорящий — для порядка «следующий по кругу» (Д-Т2). */
+  dayLastSpeakerId: string | null;
+  doctorLastTargetId: string | null;
+  doctorLastRound: number | null;
+  log: DomainEvent[];
+}
+
+export type DomainEventType =
+  | 'game_started'
+  | 'role_assigned'
+  | 'teammates'
+  | 'phase_changed'
+  | 'composition_warning'
+  | 'mafia_shot'
+  | 'don_decided'
+  | 'mafia_shot_tie'
+  | 'mafia_shot_missed'
+  | 'kill_cancelled_by_heal'
+  | 'night_resolved'
+  | 'don_check'
+  | 'sheriff_check'
+  | 'check_result'
+  | 'doctor_heal'
+  | 'doctor_repeat_blocked'
+  | 'phase_timeout'
+  | 'host_skip'
+  | 'morning_result'
+  | 'player_eliminated'
+  | 'vote_accepted'
+  | 'vote_result'
+  | 'double_exile_queued'
+  | 'vote_closed_by_host'
+  | 'vote_timeout'
+  | 'game_finished'
+  | 'game_aborted'
+  | 'host_pause'
+  | 'host_resume'
+  | 'day_timer_started'
+  | 'day_timer_stopped'
+  | 'day_timer_expired';
+
+/** Событие журнала. `seq` монотонен в рамках партии (М-2). */
+export interface DomainEvent {
+  seq: number;
+  round: number;
+  phase: Phase;
+  type: DomainEventType;
+  visibility: Visibility;
+  payload: Record<string, unknown>;
+}
+
+export interface HostVoteInput {
+  voterSeat: number;
+  targetSeat: number | null;
+}
+
+/** Команда ведущего или игрока. Время приходит снаружи, если оно нужно. */
+export type Command =
+  | { type: 'next'; now?: number; deadlineAt?: number | null }
+  | { type: 'skip'; now?: number }
+  | { type: 'phase_timeout'; now: number }
+  | { type: 'mafia_shot'; actorId: string; targetSeat: number | null }
+  | { type: 'don_check'; actorId: string; targetSeat: number }
+  | { type: 'sheriff_check'; actorId: string; targetSeat: number }
+  | { type: 'doctor_heal'; actorId: string; targetSeat: number | null }
+  | { type: 'cast_vote'; actorId: string; targetSeat: number | null; abstain?: boolean }
+  | { type: 'host_vote_result'; votes: HostVoteInput[]; now?: number }
+  | { type: 'close_vote'; now?: number }
+  | { type: 'pause'; paused: boolean }
+  | { type: 'day_timer_start'; playerId: string | null; now: number }
+  | { type: 'day_timer_stop' }
+  | { type: 'day_timer_expire'; now: number }
+  | { type: 'finish'; winner?: 'city' | 'mafia' }
+  | { type: 'abort' };
+
+export type ErrorCode =
+  | 'E_PLAYER_COUNT'
+  | 'E_NICK_INVALID'
+  | 'E_COMPOSITION_INVALID'
+  | 'E_SETTINGS_INVALID'
+  | 'E_MODE_INVALID'
+  | 'E_TARGET_INVALID'
+  | 'E_FORBIDDEN'
+  | 'E_NOT_YOUR_TURN'
+  | 'E_ALREADY_ACTED'
+  | 'E_ALREADY_VOTED'
+  | 'E_PHASE_CLOSED'
+  | 'E_VOTE_CLOSED'
+  | 'E_STATE_INVALID';
+
+export interface CommandError {
+  code: ErrorCode;
+  message: string;
+}
+
+export interface CommandResult {
+  state: GameState;
+  events: DomainEvent[];
+  /** Ошибка команды; при ошибке игровые поля состояния не меняются. */
+  error?: CommandError;
+}
+
+export interface CreateGameInput {
+  players: Player[];
+  settings?: Partial<Settings>;
+  composition?: Composition;
+  seed?: number;
+  gameId?: string;
+  now?: number;
+}
+
+export class DomainError extends Error {
+  readonly code: ErrorCode;
+
+  constructor(code: ErrorCode, message: string) {
+    super(message);
+    this.name = 'DomainError';
+    this.code = code;
+  }
+}

@@ -1,0 +1,19 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.log
+.DS_Store
+Thumbs.db
+# Промежуточные WAV и кэш модели Silero: собираются заново (§4.6.6).
+media/src/
+latest_silero_models.yml
+# Данные развёртывания (§4.9): БД, копии, сертификаты Caddy.
+data/
+backups/
+caddy/

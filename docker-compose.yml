@@ -1,0 +1,58 @@
+# Развёртывание «Мафии» (§4.9): приложение не публикует порт, наружу смотрит
+# только Caddy с автоматическим TLS. Обновление: `docker compose pull` (образ
+# собран на VPS) или `docker compose up -d --build`, миграции применяются на старте.
+services:
+  app:
+    build:
+      context: .
+    image: mafia-app:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 3000
+      DB_PATH: /data/mafia.db
+      MEDIA_DIR: /media
+      STATIC_DIR: /app/apps/web/dist
+      TRUST_PROXY: 'true'
+      BACKUP_DIR: /backups
+    volumes:
+      - ./data:/data
+      - ./media:/media:ro
+      - ./backups:/backups
+    expose:
+      - '3000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      DOMAIN: ${DOMAIN:?Задайте DOMAIN в .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/data:/data
+      - ./caddy/config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'

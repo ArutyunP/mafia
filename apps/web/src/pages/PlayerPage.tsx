@@ -1,0 +1,790 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ActionOptionsPayload,
+  CardViewMode,
+  CheckResultPayload,
+  ErrorPayload,
+  GameFinishedPayload,
+  MafiaTeamPayload,
+  MorningResultPayload,
+  PhaseChangedPayload,
+  PlayerCardState,
+  PlayerEliminatedPayload,
+  RoleAssignedPayload,
+  RoomStatePayload,
+  VoteCastPayload,
+  VoteResultPayload,
+  VoteStatePayload,
+} from '../api/protocol';
+import { CardPanel } from '../components/CardPanel';
+import { CheckAnswerBanner } from '../components/CheckAnswerBanner';
+import {
+  DayPanel,
+  EliminatedPanel,
+  VoteCastPanel,
+  VoteResultPanel,
+  VoteWaitPanel,
+} from '../components/DayVotePanels';
+import { PlayerFinalPanel } from '../components/FinalPanels';
+import { MafiaTeamScreen } from '../components/MafiaTeam';
+import { NightActionPanel } from '../components/NightActionPanel';
+import { CitySleepPanel, MorningPanel } from '../components/NightPanels';
+import { NoticeBanner } from '../components/Banners';
+import { PlayerEntry } from '../components/PlayerEntry';
+import { PlayerLobby } from '../components/PlayerLobby';
+import { RemoteNotice } from '../components/RemoteNotice';
+import { TopBar } from '../components/TopBar';
+import { audioEngine, type AudioSnapshot } from '../lib/audio';
+import {
+  finalPhrases,
+  morningPhrases,
+  remotePhaseAudio,
+  voteResultPhrases,
+} from '../lib/audio-scenario';
+import { normalizeCode } from '../lib/format';
+import { actionKindOfPhase, isMafiaRole, isNightStoryPhase } from '../lib/phases';
+import {
+  REMOTE_CARD_HINT,
+  REMOTE_ENTRY_HINT,
+  browserStorage,
+  isRemotePlay,
+  markCardHintShown,
+  shouldShowCardHint,
+} from '../lib/remote';
+import { navigate, replaceUrl } from '../lib/router';
+import {
+  clearPlayerToken,
+  loadLastNick,
+  loadPlayerToken,
+  saveLastNick,
+  savePlayerToken,
+} from '../lib/storage';
+import { LobbySocket, type ConnectionStatus } from '../lib/socket';
+
+const OFFLINE: ErrorPayload = {
+  code: 'E_SERVER',
+  message: 'Нет соединения с сервером. Проверьте сеть и попробуйте ещё раз.',
+};
+
+const EMPTY_CARD: PlayerCardState = {
+  views: 0,
+  limit: 3,
+  granted: false,
+  pending: false,
+  canRequest: false,
+  retryAfterMs: 0,
+};
+
+type PlayerPhase = 'boot' | 'entry' | 'lobby' | 'started';
+
+interface PlayerPageProps {
+  roomCode: string;
+}
+
+/** Вход, лобби и экран партии игрока: карта роли P-3 и «свои» P-6. */
+export function PlayerPage({ roomCode }: PlayerPageProps) {
+  const [initialCode] = useState(() => normalizeCode(roomCode));
+  const [socket] = useState(
+    () => new LobbySocket({ token: loadPlayerToken(initialCode), autoConnect: false }),
+  );
+  const [status, setStatus] = useState<ConnectionStatus>('disconnected');
+  const [phase, setPhase] = useState<PlayerPhase>('boot');
+  const [room, setRoom] = useState<RoomStatePayload | null>(null);
+  const [code, setCode] = useState(initialCode);
+  const [error, setError] = useState<ErrorPayload | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [role, setRole] = useState<RoleAssignedPayload | null>(null);
+  const [card, setCard] = useState<PlayerCardState | null>(null);
+  const [mafiaTeam, setMafiaTeam] = useState<MafiaTeamPayload | null>(null);
+  const [livePhase, setLivePhase] = useState<PhaseChangedPayload | null>(null);
+  const [denied, setDenied] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const [options, setOptions] = useState<ActionOptionsPayload | null>(null);
+  const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
+  const [acceptedSeat, setAcceptedSeat] = useState<number | null>(null);
+  const [check, setCheck] = useState<CheckResultPayload | null>(null);
+  const [morning, setMorning] = useState<MorningResultPayload | null>(null);
+  const [eliminated, setEliminated] = useState<PlayerEliminatedPayload | null>(null);
+  const [selfOut, setSelfOut] = useState<PlayerEliminatedPayload | null>(null);
+  const [voteState, setVoteState] = useState<VoteStatePayload | null>(null);
+  const [voteResult, setVoteResult] = useState<VoteResultPayload | null>(null);
+  const [myVote, setMyVote] = useState<VoteCastPayload | null>(null);
+  const [votedRound, setVotedRound] = useState<number | null>(null);
+  const [daySpeaker, setDaySpeaker] = useState<number | null>(null);
+  const [casting, setCasting] = useState(false);
+  const [finished, setFinished] = useState<GameFinishedPayload | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [audio, setAudio] = useState<AudioSnapshot>(() => audioEngine.state);
+  const [cardHint, setCardHint] = useState(() => shouldShowCardHint(browserStorage()));
+  const codeRef = useRef(initialCode);
+  const roomRef = useRef<RoomStatePayload | null>(null);
+  const remoteRef = useRef(false);
+  const cardRef = useRef<PlayerCardState | null>(null);
+  const seatRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    cardRef.current = card;
+  }, [card]);
+
+  useEffect(() => audioEngine.subscribe(setAudio), []);
+
+  const applyState = useCallback((payload: RoomStatePayload) => {
+    roomRef.current = payload;
+    remoteRef.current = isRemotePlay(payload.settings.playMode);
+    setRoom(payload);
+    setCode(payload.code);
+    codeRef.current = payload.code;
+    seatRef.current = payload.me?.seat ?? null;
+    setPhase(payload.game ? 'started' : 'lobby');
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const offStatus = socket.onStatus(setStatus);
+    const offState = socket.on('room:state', (payload) => {
+      if (!cancelled) {
+        applyState(payload);
+      }
+    });
+    const offStarted = socket.on('game:started', () => {
+      if (!cancelled) {
+        // Новая партия в той же комнате: финал прошлой больше не показываем.
+        setFinished(null);
+        setSelfOut(null);
+        setVoteState(null);
+        setVoteResult(null);
+        setMyVote(null);
+        setVotedRound(null);
+        setMorning(null);
+        setEliminated(null);
+        setPhase('started');
+      }
+    });
+    const offNewGame = socket.on('game:new', () => {
+      if (cancelled) {
+        return;
+      }
+      // Ведущий подтвердил итоги: P-11 закрывается, все возвращаются в P-2.
+      audioEngine.stopVoice();
+      audioEngine.stopMusic();
+      setFinished(null);
+      setSelfOut(null);
+      setEliminated(null);
+      setRole(null);
+      setCard(null);
+      setMafiaTeam(null);
+      setLivePhase(null);
+      setOptions(null);
+      setSelectedSeat(null);
+      setAcceptedSeat(null);
+      setCheck(null);
+      setMorning(null);
+      setVoteState(null);
+      setVoteResult(null);
+      setMyVote(null);
+      setVotedRound(null);
+      setDaySpeaker(null);
+      setPhase('lobby');
+    });
+    const offRole = socket.on('role:assigned', (payload) => {
+      if (!cancelled) {
+        setRole(payload);
+      }
+    });
+    const offRepeat = socket.on('role:repeat', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setRole(payload);
+      setDenied(false);
+      setCard((current) => ({
+        ...(current ?? EMPTY_CARD),
+        granted: true,
+        pending: false,
+      }));
+    });
+    const offTeam = socket.on('mafia:team', (payload) => {
+      if (!cancelled) {
+        setMafiaTeam(payload);
+      }
+    });
+    const offPhase = socket.on('phase:changed', (payload) => {
+      if (!cancelled) {
+        setLivePhase(payload);
+        // Новая подфаза: прошлый выбор, ответ проверки и утро больше не актуальны.
+        setOptions(null);
+        setSelectedSeat(null);
+        setAcceptedSeat(null);
+        setCheck(null);
+        if (payload.phase !== 'vote') {
+          setVoteState(null);
+          setVoteResult(null);
+          setMyVote(null);
+          setVotedRound(null);
+        }
+        if (payload.phase !== 'day') {
+          setDaySpeaker(null);
+        }
+        if (payload.phase === 'night_intro') {
+          setMorning(null);
+          setEliminated(null);
+        }
+        // §4.6.5: в `remote` фразы и музыка звучат на каждом устройстве.
+        const scenario = remotePhaseAudio(remoteRef.current, payload.phase, {
+          roundNo: payload.roundNo,
+          mafiaCount: roomRef.current?.compositionPreview.mafia ?? 1,
+        });
+        if (scenario !== null) {
+          audioEngine.stopVoice();
+          if (scenario.phrases.length > 0) {
+            audioEngine.playSequence(scenario.phrases, { gapMs: 160 });
+          }
+          if (scenario.music === null) {
+            audioEngine.stopMusic();
+          } else if (scenario.music !== undefined) {
+            audioEngine.playMusic(scenario.music);
+          }
+        }
+      }
+    });
+    const offOptions = socket.on('action:options', (payload) => {
+      if (!cancelled) {
+        setOptions(payload);
+        setSelectedSeat(payload.selectedSeat);
+        setAcceptedSeat(payload.selectedSeat);
+      }
+    });
+    const offAccepted = socket.on('action:accepted', (payload) => {
+      if (!cancelled) {
+        setSelectedSeat(payload.targetSeat);
+        setAcceptedSeat(payload.targetSeat);
+      }
+    });
+    const offCheck = socket.on('check:result', (payload) => {
+      if (!cancelled) {
+        setCheck(payload);
+      }
+    });
+    const offMorning = socket.on('morning:result', (payload) => {
+      if (!cancelled) {
+        setMorning(payload);
+        // P08 объявлен при входе в утро; итог ночи — после короткой паузы.
+        if (remoteRef.current) {
+          window.setTimeout(() => {
+            audioEngine.playSequence(morningPhrases(payload.killedSeat), {
+              gapMs: 120,
+              duck: true,
+            });
+          }, 2600);
+        }
+      }
+    });
+    const offEliminated = socket.on('player:eliminated', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setEliminated(payload);
+      if (seatRef.current !== null && payload.seat === seatRef.current) {
+        setSelfOut(payload);
+      }
+    });
+    const offVoteState = socket.on('vote:state', (payload) => {
+      if (!cancelled) {
+        setVoteState(payload);
+        if (payload.youVoted === true) {
+          setVotedRound(payload.roundNo);
+        }
+      }
+    });
+    const offDaySpeaker = socket.on('day:speaker', (payload) => {
+      if (!cancelled) {
+        setDaySpeaker(payload.speakerSeat);
+      }
+    });
+    const offVoteResult = socket.on('vote:result', (payload) => {
+      if (!cancelled) {
+        setVoteResult(payload);
+        if (remoteRef.current) {
+          audioEngine.playSequence(voteResultPhrases(payload), { gapMs: 120, duck: true });
+        }
+      }
+    });
+    const offFinished = socket.on('game:finished', (payload) => {
+      if (!cancelled) {
+        setFinished(payload);
+        if (remoteRef.current) {
+          audioEngine.playSequence(finalPhrases(payload.winner), { gapMs: 120 });
+          audioEngine.playMusic('M3');
+        }
+      }
+    });
+    const offAborted = socket.on('game:aborted', () => {
+      if (!cancelled && remoteRef.current) {
+        audioEngine.playPhrase('P20');
+      }
+    });
+    const offDenied = socket.on('card:denied', () => {
+      if (cancelled) {
+        return;
+      }
+      setDenied(true);
+      setCard((current) => ({
+        ...(current ?? EMPTY_CARD),
+        pending: false,
+        granted: false,
+      }));
+    });
+    const offError = socket.onError((payload) => {
+      if (cancelled) {
+        return;
+      }
+      if (payload.code === 'E_FORBIDDEN' && payload.message.includes('удалил')) {
+        clearPlayerToken(codeRef.current);
+        socket.setToken(null);
+        setRoom(null);
+        setPhase('entry');
+        setNotice('Ведущий удалил вас из комнаты. Можно войти снова.');
+        return;
+      }
+      // Сохранённый токен мог устареть — вход покажется после загрузки сессии.
+      if (payload.code === 'E_FORBIDDEN' && payload.message.toLowerCase().includes('токен')) {
+        return;
+      }
+      setError(payload);
+    });
+
+    const boot = async (): Promise<void> => {
+      socket.connect();
+      const token = socket.getToken();
+      if (!token) {
+        setPhase('entry');
+        return;
+      }
+      const connected = await socket.ensureConnected();
+      if (cancelled) {
+        return;
+      }
+      if (!connected) {
+        setError(OFFLINE);
+        setPhase('entry');
+        return;
+      }
+      const result = await socket.playerResume();
+      if (cancelled) {
+        return;
+      }
+      if (result.ok) {
+        applyState(result.data.state);
+        setRole(result.data.role);
+        setCard(result.data.card);
+        setSelfOut(result.data.eliminated);
+        return;
+      }
+      clearPlayerToken(codeRef.current);
+      socket.setToken(null);
+      setPhase('entry');
+      setNotice('Сохранённая сессия не найдена — войдите в комнату заново.');
+    };
+
+    void boot();
+
+    return () => {
+      cancelled = true;
+      offStatus();
+      offState();
+      offStarted();
+      offNewGame();
+      offRole();
+      offRepeat();
+      offTeam();
+      offPhase();
+      offOptions();
+      offAccepted();
+      offCheck();
+      offMorning();
+      offEliminated();
+      offVoteState();
+      offDaySpeaker();
+      offVoteResult();
+      offFinished();
+      offAborted();
+      offDenied();
+      offError();
+      socket.dispose();
+    };
+  }, [socket, applyState]);
+
+  const join = async (inputCode: string, nick: string): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const connected = await socket.ensureConnected();
+      if (!connected) {
+        setError(OFFLINE);
+        return;
+      }
+      const result = await socket.joinRoom(inputCode, nick);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      savePlayerToken(inputCode, result.data.playerToken);
+      saveLastNick(nick);
+      socket.setToken(result.data.playerToken);
+      replaceUrl(`/play?room=${encodeURIComponent(inputCode)}`);
+      applyState(result.data.state);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const leave = async (): Promise<void> => {
+    setLeaving(true);
+    const result = await socket.leaveRoom();
+    setLeaving(false);
+    clearPlayerToken(codeRef.current);
+    socket.setToken(null);
+    setRoom(null);
+    setRole(null);
+    setCard(null);
+    setMafiaTeam(null);
+    setLivePhase(null);
+    setOptions(null);
+    setSelectedSeat(null);
+    setAcceptedSeat(null);
+    setCheck(null);
+    setMorning(null);
+    setEliminated(null);
+    setSelfOut(null);
+    setVoteState(null);
+    setVoteResult(null);
+    setMyVote(null);
+    setVotedRound(null);
+    setFinished(null);
+    setPhase('entry');
+    audioEngine.stopAll();
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    navigate('/');
+  };
+
+  /** Показ карты подтверждает сервер: он же решает, первый это показ или повтор. */
+  const revealCard = useCallback(
+    async (holdMs: number): Promise<boolean> => {
+      const current = cardRef.current ?? EMPTY_CARD;
+      const mode: CardViewMode = current.views === 0 ? 'first' : 'repeat';
+      const result = await socket.cardReveal(mode, holdMs);
+      if (!result.ok) {
+        setError(result.error);
+        return false;
+      }
+      setError(null);
+      setDenied(false);
+      const { views, limit } = result.data;
+      setCard({
+        ...(cardRef.current ?? EMPTY_CARD),
+        views,
+        limit,
+        granted: false,
+        pending: false,
+        canRequest: views > 0 && views < limit,
+        retryAfterMs: 0,
+      });
+      return true;
+    },
+    [socket],
+  );
+
+  const requestRepeat = async (): Promise<void> => {
+    if (requesting) {
+      return;
+    }
+    setRequesting(true);
+    setError(null);
+    const result = await socket.cardRequestRepeat();
+    setRequesting(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setDenied(false);
+    setCard((current) => ({
+      ...(current ?? EMPTY_CARD),
+      pending: result.data.status === 'pending',
+      granted: result.data.status === 'granted',
+    }));
+  };
+
+  const submitAction = async (): Promise<void> => {
+    if (!options || selectedSeat === null || submitting) {
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    const result = await socket.actionSubmit(selectedSeat, options.phaseId);
+    setSubmitting(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setAcceptedSeat(result.data.targetSeat);
+  };
+
+  /** Голос с телефона: один на тур, повторно сервер вернёт `E_ALREADY_VOTED`. */
+  const castBallot = async (targetSeat: number | null, abstain: boolean): Promise<void> => {
+    if (!voteState || casting) {
+      return;
+    }
+    const roundNo = voteState.roundNo;
+    setCasting(true);
+    setError(null);
+    const result = await socket.castVote(roundNo, targetSeat, abstain);
+    setCasting(false);
+    if (!result.ok) {
+      if (result.error.code === 'E_ALREADY_VOTED') {
+        // Голос уже учтён (например, из второй вкладки) — не даём голосовать снова.
+        setVotedRound(roundNo);
+        return;
+      }
+      setError(result.error);
+      return;
+    }
+    setMyVote(result.data);
+    setVotedRound(result.data.roundNo);
+  };
+
+  const seat = room?.me?.seat ?? null;
+  const nick =
+    room && room.me ? (room.players.find((player) => player.id === room.me?.id)?.nick ?? '') : '';
+  const remote = isRemotePlay(room?.settings.playMode);
+  const dismissCardHint = (): void => {
+    markCardHintShown(browserStorage());
+    setCardHint(false);
+  };
+  const gamePhase = livePhase?.phase ?? room?.game?.phase ?? null;
+  const cardState = card ?? EMPTY_CARD;
+  const showAction =
+    options !== null && gamePhase !== null && options.phase === gamePhase && actionKindOfPhase(gamePhase) !== null;
+  const hideSleepForMafia =
+    gamePhase === 'mafia_meet' && role !== null && isMafiaRole(role.role);
+  const selfShown = selfOut !== null && finished === null;
+  const votingMode = room?.settings.votingMode ?? 'host';
+  const roundNo = livePhase?.roundNo ?? room?.game?.roundNo ?? 0;
+  const canCastVote =
+    votingMode === 'app' &&
+    gamePhase === 'vote' &&
+    voteState !== null &&
+    !voteState.closed &&
+    seat !== null &&
+    voteState.voterSeats.includes(seat);
+  const myVoteForRound =
+    voteState !== null && myVote !== null && myVote.roundNo === voteState.roundNo ? myVote : null;
+  const votedInRound = voteState !== null && votedRound === voteState.roundNo;
+
+  return (
+    <div className="app">
+      <TopBar status={status} />
+      <main className="page">
+        {finished && <PlayerFinalPanel finished={finished} mySeat={seat} />}
+
+        {!finished && phase === 'boot' && (
+          <div className="panel loading-panel" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <p>Входим в комнату…</p>
+          </div>
+        )}
+
+        {!finished && phase === 'entry' && (
+          <div className="stack">
+            <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+            <PlayerEntry
+              initialCode={code}
+              initialNick={loadLastNick()}
+              busy={busy}
+              error={error}
+              onSubmit={(inputCode, inputNick) => void join(inputCode, inputNick)}
+              onDismissError={() => setError(null)}
+            />
+            {status !== 'connected' && (
+              <p className="hint hint-warn center">
+                {status === 'connecting' ? 'Подключаемся к серверу…' : 'Нет связи с сервером.'}
+              </p>
+            )}
+            <RemoteNotice hint={REMOTE_ENTRY_HINT} />
+          </div>
+        )}
+
+        {!finished && phase === 'lobby' && room && (
+          <PlayerLobby
+            state={room}
+            leaving={leaving}
+            error={error}
+            audio={audio}
+            onReady={() => void audioEngine.unlock()}
+            onLeave={() => void leave()}
+            onDismissError={() => setError(null)}
+          />
+        )}
+
+        {!finished && phase === 'started' && room && seat !== null && role && (
+          <div className="stack">
+            {error && (
+              <div className="banner banner-error" role="alert">
+                {error.message}
+              </div>
+            )}
+
+            {check && (
+              <CheckAnswerBanner check={check} onDismiss={() => setCheck(null)} />
+            )}
+
+            {remote && cardHint && (
+              <RemoteNotice hint={REMOTE_CARD_HINT} onDismiss={dismissCardHint} />
+            )}
+
+            <section className="panel game-strip" aria-label="Партия">
+              <span className="eyebrow">Комната {room.code}</span>
+              <span className="seat-highlight">Вы — №{seat}</span>
+            </section>
+
+            {selfShown ? (
+              selfOut && <EliminatedPanel eliminated={selfOut} />
+            ) : (
+              <>
+                {isNightStoryPhase(gamePhase) && showAction && options && (
+                  <NightActionPanel
+                    options={options}
+                    selectedSeat={selectedSeat}
+                    acceptedSeat={acceptedSeat}
+                    highlight={room.settings.highlightAction}
+                    busy={submitting}
+                    onSelect={(value) => setSelectedSeat(value)}
+                    onSubmit={() => void submitAction()}
+                  />
+                )}
+
+                {isNightStoryPhase(gamePhase) && !showAction && !hideSleepForMafia && gamePhase && (
+                  <CitySleepPanel
+                    phase={gamePhase}
+                    deadlineAt={livePhase?.deadlineAt ?? null}
+                  />
+                )}
+
+                {gamePhase === 'morning' && (
+                  <MorningPanel
+                    result={morning}
+                    eliminated={eliminated}
+                    roundNo={roundNo}
+                  />
+                )}
+
+                {gamePhase === 'day' && (
+                  <DayPanel
+                    roundNo={roundNo}
+                    role={role.role}
+                    morning={morning}
+                    speakerSeat={daySpeaker}
+                  />
+                )}
+
+                {gamePhase === 'vote' &&
+                  (voteState !== null ? (
+                    voteState.closed ? (
+                      voteResult !== null ? (
+                        <VoteResultPanel result={voteResult} />
+                      ) : (
+                        <VoteWaitPanel
+                          roundNo={voteState.roundNo}
+                          note="Голосование закрыто — ждём итог."
+                        />
+                      )
+                    ) : canCastVote && seat !== null ? (
+                      <VoteCastPanel
+                        roundNo={voteState.roundNo}
+                        ballotNo={voteState.ballotNo}
+                        doubleExile={voteState.doubleExile}
+                        revote={voteState.candidates !== null}
+                        mySeat={seat}
+                        seats={voteState.candidates ?? voteState.seats}
+                        deadlineAt={voteState.deadlineAt}
+                        highlight={room.settings.highlightAction}
+                        busy={casting}
+                        voted={votedInRound}
+                        accepted={myVoteForRound}
+                        progress={{ voted: voteState.votedCount, total: voteState.total }}
+                        nickBySeat={voteState.nickBySeat ?? null}
+                        onCast={(targetSeat, abstain) => void castBallot(targetSeat, abstain)}
+                      />
+                    ) : (
+                      <VoteWaitPanel
+                        roundNo={voteState.roundNo}
+                        progress={{ voted: voteState.votedCount, total: voteState.total }}
+                        note={
+                          voteState.candidates !== null
+                            ? 'В переголосовании голосуют только лидеры первого тура.'
+                            : null
+                        }
+                      />
+                    )
+                  ) : voteResult !== null && !voteResult.revote ? (
+                    <VoteResultPanel result={voteResult} />
+                  ) : (
+                    <VoteWaitPanel
+                      roundNo={voteResult?.roundNo ?? roundNo ?? 1}
+                      note={
+                        votingMode === 'host'
+                          ? voteResult?.revote
+                            ? 'Равенство — идёт переголосование среди лидеров.'
+                            : null
+                          : 'Получаем данные голосования…'
+                      }
+                    />
+                  ))}
+
+                {gamePhase === 'mafia_meet' && mafiaTeam && (
+                  <MafiaTeamScreen
+                    role={role.role}
+                    teammates={mafiaTeam.teammates}
+                    deadlineAt={mafiaTeam.deadlineAt}
+                    selfSeat={seat}
+                  />
+                )}
+              </>
+            )}
+
+            <CardPanel
+              role={role.role}
+              roleName={role.roleName}
+              seat={seat}
+              nick={nick}
+              views={cardState.views}
+              limit={cardState.limit}
+              granted={cardState.granted}
+              pending={cardState.pending}
+              denied={denied}
+              retryAfterMs={cardState.retryAfterMs}
+              requesting={requesting}
+              onReveal={revealCard}
+              onRequest={() => void requestRepeat()}
+            />
+          </div>
+        )}
+
+        {!finished && phase === 'started' && room && (seat === null || !role) && (
+          <div className="stack">
+            <section className="panel started-panel" aria-labelledby="player-started-title">
+              <p className="eyebrow">Комната {room.code}</p>
+              <h1 id="player-started-title">Партия началась</h1>
+              <p className="muted">Получаем вашу роль и место. Это займёт мгновение.</p>
+            </section>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

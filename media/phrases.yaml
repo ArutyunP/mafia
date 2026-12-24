@@ -1,0 +1,147 @@
+# Текстовый манифест озвучки (§4.6.2, §4.6.6).
+# Изменение текста = перегенерация файла и новая версия медиапакета.
+# Файлы генерируются `node tools/tts/generate.ts` в media/phrases и media/numbers.
+
+version: 1
+voice:
+  engine: silero
+  language: ru
+  model: v4_ru
+  speaker: eugene
+  sample_rate: 48000
+  # Параметры нормализации громкости (§4.6.5).
+  target_lufs: -16
+  true_peak_db: -1.5
+
+phrases:
+  P01:
+    id: P01
+    text: "Добро пожаловать в игру. Раздайте карты и посмотрите свою роль."
+    file: p01_welcome
+  P02:
+    id: P02
+    text: "Город засыпает. Все закрывают глаза."
+    file: p02_night
+  P03:
+    id: P03
+    text: "Просыпается мафия. Мафия, откройте глаза и познакомьтесь."
+    file: p03_mafia_meet
+  P04:
+    id: P04
+    text: "Мафия, выберите жертву."
+    file: p04_mafia_shot
+  P05:
+    id: P05
+    text: "Просыпается дон. Дон, проверьте: перед вами шериф или нет."
+    file: p05_don
+  P06:
+    id: P06
+    text: "Просыпается шериф. Шериф, проверьте одного игрока."
+    file: p06_sheriff
+  P07:
+    id: P07
+    text: "Просыпается доктор. Доктор, кого вы лечите?"
+    file: p07_doctor
+  P08:
+    id: P08
+    text: "Город просыпается. Откройте глаза."
+    file: p08_morning
+  P09:
+    id: P09
+    text: "Этой ночью был убит игрок"
+    file: p09_killed
+  P10:
+    id: P10
+    text: "Этой ночью никто не погиб."
+    file: p10_no_kill
+  P11:
+    id: P11
+    text: "Наступает день. Обсуждение."
+    file: p11_day
+  P12:
+    id: P12
+    text: "Время обсуждения истекло. Выставляем кандидатов."
+    file: p12_day_over
+  P13:
+    id: P13
+    text: "Голосование."
+    file: p13_vote
+  P14a:
+    id: P14a
+    text: "Игрок"
+    file: p14a_player
+  P14b:
+    id: P14b
+    text: "изгнан голосованием."
+    file: p14b_eliminated
+  P15:
+    id: P15
+    text: "Голоса разделились. Переголосование."
+    file: p15_revote
+  P16:
+    id: P16
+    text: "Никто не изгнан."
+    file: p16_no_elimination
+  P17:
+    id: P17
+    text: "Игра окончена. Победа города."
+    file: p17_city_wins
+  P18:
+    id: P18
+    text: "Игра окончена. Победа мафии."
+    file: p18_mafia_wins
+  P19a:
+    id: P19a
+    text: "Мафия этой партии: игрок"
+    file: p19a_mafia_list
+  P20:
+    id: P20
+    text: "Партия остановлена ведущим."
+    file: p20_aborted
+  P21:
+    id: P21
+    text: "Внимание, говорит ведущий."
+    file: p21_interrupt
+  P22:
+    id: P22
+    text: "Время вышло. Передайте слово следующему игроку."
+    file: p22_timeout
+
+numbers:
+  n01: "один"
+  n02: "два"
+  n03: "три"
+  n04: "четыре"
+  n05: "пять"
+  n06: "шесть"
+  n07: "семь"
+  n08: "восемь"
+  n09: "девять"
+  n10: "десять"
+  n11: "одиннадцать"
+  n12: "двенадцать"
+  n13: "тринадцать"
+  n14: "четырнадцать"
+  n15: "пятнадцать"
+  n16: "шестнадцать"
+  n17: "семнадцать"
+  n18: "восемнадцать"
+  n19: "девятнадцать"
+  n20: "двадцать"
+
+music:
+  M1:
+    title: "Ночь"
+    file: m1_night
+    generator: night
+    seconds: 32
+  M2:
+    title: "Тревога"
+    file: m2_alarm
+    generator: alarm
+    seconds: 24
+  M3:
+    title: "Финал"
+    file: m3_final
+    generator: final
+    seconds: 36
