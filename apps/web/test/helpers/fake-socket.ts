@@ -59,7 +59,10 @@ export class FakeRawSocket implements LobbyRawSocket {
     ok: true,
     data: { playerToken: 'player-token', state: emptyState() },
   };
-  resumeHostResult: AckResult<HostResumePayload> = { ok: true, data: { state: emptyState() } };
+  resumeHostResult: AckResult<HostResumePayload> = {
+    ok: true,
+    data: { state: emptyState(), joinUrl: '/r/ABC234' },
+  };
   resumePlayerResult: AckResult<ResumePlayerPayload> = {
     ok: true,
     data: {

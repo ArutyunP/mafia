@@ -84,9 +84,10 @@ async function startGameWithRoles(options: {
   composition?: Composition;
   settings?: Partial<Settings>;
   dbPath?: string;
+  timing?: Partial<typeof TIMING> & { voteSpeechMs?: number };
 }): Promise<VoteSetup> {
   server = await startTestServer({
-    gameTiming: TIMING,
+    gameTiming: { ...TIMING, ...options.timing },
     ...(options.dbPath ? { dbPath: options.dbPath } : {}),
   });
   const lobby = await setupLobby(server, options.players);
@@ -238,8 +239,20 @@ describe('голосование ведущим (шаг 5)', () => {
       { voterSeat: last, targetSeat: null },
     ];
     const first = await unwrap(submitHostVote(setup.lobby.host, 1, round1));
-    expect(first).toMatchObject({ roundNo: 1, eliminatedSeat: null, tie: true, revote: true });
+    expect(first).toMatchObject({
+      roundNo: 1,
+      eliminatedSeat: null,
+      tie: true,
+      revote: true,
+      doubleExileQueued: false,
+    });
     expect(await tieResultPromise).toMatchObject({ tie: true, revote: true });
+
+    // Первое равенство: кандидаты получают оправдательные речи, затем переголосование.
+    const speech = await unwrap(hostNext(setup.lobby.host));
+    expect(speech.phase).toBe('vote_speech');
+    const revotePhase = await unwrap(hostNext(setup.lobby.host));
+    expect(revotePhase).toMatchObject({ phase: 'vote', roundNo: 1 });
 
     const round2 = await round2Promise;
     expect(round2.candidates).toEqual(leaders);
@@ -258,11 +271,18 @@ describe('голосование ведущим (шаг 5)', () => {
         { voterSeat: leaderB, targetSeat: leaderA },
       ]),
     );
-    expect(second).toMatchObject({ roundNo: 2, eliminatedSeat: null, tie: true, revote: false });
+    expect(second).toMatchObject({
+      roundNo: 2,
+      eliminatedSeat: null,
+      tie: true,
+      revote: false,
+      doubleExileQueued: true,
+    });
 
     const final: VoteResultPayload = await finalPromise;
     expect(final.eliminatedSeat).toBeNull();
     expect(final.revote).toBe(false);
+    expect(final.doubleExileQueued).toBe(true);
 
     // После изгнания никого партия уходит в ночь №2.
     const next = await unwrap(hostNext(setup.lobby.host));
@@ -295,6 +315,9 @@ describe('голосование ведущим (шаг 5)', () => {
     const first = await unwrap(submitHostVote(setup.lobby.host, 1, ballots));
     expect(first.revote).toBe(true);
 
+    // После равенства идут речи кандидатов, затем переголосование.
+    await unwrap(hostNext(setup.lobby.host));
+    await unwrap(hostNext(setup.lobby.host));
     await expectError(submitHostVote(setup.lobby.host, 1, ballots), 'E_VOTE_CLOSED');
   });
 });
@@ -483,6 +506,12 @@ describe('голосование с телефонов: серверная ча�
     const closed = await unwrap(closeVote(setup.lobby.host, 1));
     expect(closed).toMatchObject({ tie: true, revote: true });
 
+    // Речи кандидатов: по одному переходу ведущего на каждого, затем переголосование.
+    const speech = await unwrap(hostNext(setup.lobby.host));
+    expect(speech.phase).toBe('vote_speech');
+    const revotePhase = await unwrap(hostNext(setup.lobby.host));
+    expect(revotePhase.phase).toBe('vote');
+
     const revote = await round2State;
     expect(revote.candidates).toEqual([leaderA, leaderB].sort((left, right) => left - right));
     expect(revote.voterSeats).toEqual(revote.seats);
@@ -493,6 +522,72 @@ describe('голосование с телефонов: серверная ча�
     await unwrap(castVote(clientBySeat(setup, leaderB), 2, leaderA));
     const finalResult = await unwrap(closeVote(setup.lobby.host, 2));
     expect(finalResult).toMatchObject({ eliminatedSeat: null, tie: true, revote: false });
+  });
+
+  it('равенство: речи кандидатов по таймеру, затем переголосование только среди них', async () => {
+    const setup = await startGameWithRoles({
+      players: 5,
+      composition: { mafia: 1, don: 0, sheriff: 0, doctor: 0, civilian: 4 },
+      settings: { votingMode: 'app' },
+      timing: { voteSpeechMs: 500 },
+    });
+    const seats = livingSeats(setup);
+    const [leaderA, leaderB] = seats as [number, number, number, number, number];
+    const leaders = [leaderA, leaderB].sort((left, right) => left - right);
+    const [third, fourth] = seats.filter(
+      (seat) => seat !== leaderA && seat !== leaderB,
+    ) as [number, number, number];
+
+    await enterVote(setup.lobby.host);
+
+    const speechPrompt = waitForEvent(setup.lobby.host, 'vote:speech');
+    const revotePhase = waitForEvent(
+      setup.lobby.host,
+      'phase:changed',
+      (payload) => payload.phase === 'vote',
+    );
+    const revoteState = waitForEvent(
+      setup.lobby.host,
+      'vote:state',
+      (payload) => payload.roundNo === 2,
+    );
+
+    await unwrap(castVote(clientBySeat(setup, leaderA), 1, leaderB));
+    await unwrap(castVote(clientBySeat(setup, leaderB), 1, leaderA));
+    await unwrap(castVote(clientBySeat(setup, third), 1, leaderA));
+    await unwrap(castVote(clientBySeat(setup, fourth), 1, leaderB));
+    const closed = await unwrap(closeVote(setup.lobby.host, 1));
+    expect(closed).toMatchObject({ tie: true, revote: true, doubleExileQueued: false });
+
+    // Первый кандидат получил слово; дальше таймер сам передаёт слово и запускает переголосование.
+    const speech = await speechPrompt;
+    expect(speech).toMatchObject({
+      roundNo: 2,
+      candidates: leaders,
+      speakerSeat: leaders[0],
+      speakerIndex: 0,
+      total: 2,
+    });
+
+    const phase = await revotePhase;
+    expect(phase.phase).toBe('vote');
+    const state = await revoteState;
+    expect(state.candidates).toEqual(leaders);
+    expect(state.voterSeats).toEqual(state.seats);
+    expect(state.closed).toBe(false);
+
+    // В переголосовании голосовать можно только за кандидатов из равенства.
+    await expectError(castVote(clientBySeat(setup, third), 2, fourth), 'E_TARGET_INVALID');
+    await unwrap(castVote(clientBySeat(setup, third), 2, null));
+    await unwrap(castVote(clientBySeat(setup, leaderA), 2, leaderB));
+    await unwrap(castVote(clientBySeat(setup, leaderB), 2, leaderA));
+    const finalResult = await unwrap(closeVote(setup.lobby.host, 2));
+    expect(finalResult).toMatchObject({
+      eliminatedSeat: null,
+      tie: true,
+      revote: false,
+      doubleExileQueued: true,
+    });
   });
 });
 
@@ -572,7 +667,8 @@ describe('восстановление голосования после рес�
     // Итог закрытого тура восстанавливается после перезагрузки (М-6).
     const replayed = waitForEvent(resumedClient, 'vote:result');
     const resumed = await unwrap(resumePlayer(resumedClient));
-    expect(resumed.game?.phase).toBe('vote');
+    // v0.6: после изгнания голосованием идёт последнее слово (last_word, §4.11.4).
+    expect(resumed.game?.phase).toBe('last_word');
     expect(await replayed).toMatchObject({ roundNo: 1, eliminatedSeat: target, tie: false });
     expect(resumed.eliminated).toMatchObject({
       seat: target,

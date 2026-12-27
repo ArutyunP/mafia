@@ -11,6 +11,13 @@ import { numberPhraseId } from '../src/lib/audio';
 import { PHRASE_CATALOG } from '../src/lib/phrase-catalog';
 
 describe('фразы по фазам (§4.6.2)', () => {
+  it('знакомство игроков звучит перед первой ночью, без музыки', () => {
+    expect(phaseAudio('greeting', { roundNo: 0, mafiaCount: 2 })).toEqual({
+      phrases: ['P23'],
+      music: null,
+    });
+  });
+
   it('ночь идёт под M1, утро и день — без музыки', () => {
     expect(phaseAudio('night_intro', { roundNo: 1, mafiaCount: 3 })).toEqual({
       phrases: ['P02'],
@@ -72,13 +79,23 @@ describe('утро и голосование', () => {
     expect(morningPhrases(null)).toEqual(['P10']);
   });
 
-  it('итог голосования различает изгнание, равенство и «никого»', () => {
+  it('итог голосования различает изгнание, первое равенство, повторное равенство и «никого»', () => {
     expect(
       voteResultPhrases({ roundNo: 1, eliminatedSeat: 3, tallies: [], tie: false, revote: false }),
     ).toEqual(['P14a', 'n03', 'P14b']);
     expect(
-      voteResultPhrases({ roundNo: 1, eliminatedSeat: null, tallies: [], tie: true, revote: false }),
-    ).toEqual(['P15']);
+      voteResultPhrases({ roundNo: 1, eliminatedSeat: null, tallies: [], tie: true, revote: true }),
+    ).toEqual(['P25']);
+    expect(
+      voteResultPhrases({
+        roundNo: 2,
+        eliminatedSeat: null,
+        tallies: [],
+        tie: true,
+        revote: false,
+        doubleExileQueued: true,
+      }),
+    ).toEqual(['P24']);
     expect(
       voteResultPhrases({
         roundNo: 1,
@@ -88,6 +105,29 @@ describe('утро и голосование', () => {
         revote: false,
       }),
     ).toEqual(['P16']);
+  });
+
+  it('P34: после изгнания с последним словом добавляет «У игрока N есть тридцать секунд на последнее слово»', () => {
+    expect(
+      voteResultPhrases({
+        roundNo: 1,
+        eliminatedSeat: 5,
+        tallies: [],
+        tie: false,
+        revote: false,
+        lastWord: true,
+      }),
+    ).toEqual(['P14a', 'n05', 'P14b', 'P34a', 'n05', 'P34b']);
+    expect(
+      voteResultPhrases({
+        roundNo: 1,
+        eliminatedSeat: 5,
+        tallies: [],
+        tie: false,
+        revote: false,
+        lastWord: false,
+      }),
+    ).toEqual(['P14a', 'n05', 'P14b']);
   });
 });
 
@@ -108,7 +148,7 @@ describe('каталог фраз для кнопки «повторить»', (
   it('содержит все озвученные P-фразы без дублей', () => {
     const ids = PHRASE_CATALOG.map((phrase) => phrase.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const required of ['P01', 'P08', 'P11', 'P12', 'P14a', 'P19a', 'P21', 'P22']) {
+    for (const required of ['P01', 'P08', 'P11', 'P12', 'P14a', 'P19a', 'P21', 'P22', 'P23']) {
       expect(ids).toContain(required);
     }
     expect(PHRASE_CATALOG.every((phrase) => phrase.label.length > 0)).toBe(true);

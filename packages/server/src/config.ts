@@ -20,7 +20,7 @@ export interface LimitSettings {
 
 export const DEFAULT_LIMITS: LimitSettings = {
   roomCreatePerMinute: 5,
-  roomsPerIp: 3,
+  roomsPerIp: 10,
   joinPerIpPerMinute: 10,
   joinPerSocketPerMinute: 3,
   joinErrorsBeforeBlock: 20,
@@ -45,6 +45,12 @@ export interface GameTimingSettings {
   nightResolveMs: number;
   /** Голосование с телефонов: автозакрытие тура (§4.1.7). */
   voteMs: number;
+  /** Оправдательная речь одного выставленного кандидата в дне. */
+  defenseMs: number;
+  /** Оправдательная речь одного кандидата при равенстве голосов. */
+  voteSpeechMs: number;
+  /** Последнее слово изгнанного голосованием (§4.11.4). */
+  lastWordMs: number;
   /** Минимальный интервал между запросами карты от одного игрока. */
   cardRequestCooldownMs: number;
 }
@@ -58,6 +64,9 @@ export const DEFAULT_GAME_TIMING: GameTimingSettings = {
   doctorHealMs: 30_000,
   nightResolveMs: 1000,
   voteMs: 45_000,
+  defenseMs: 30_000,
+  voteSpeechMs: 30_000,
+  lastWordMs: 30_000,
   cardRequestCooldownMs: 30_000,
 };
 
@@ -113,7 +122,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     dbPath: resolveFromRepo(env.DB_PATH?.trim() || 'data/mafia.db'),
     roomCreateEnabled: readBoolean(env.ROOM_CREATE_ENABLED, true),
     trustProxy: readBoolean(env.TRUST_PROXY, false),
-    baseUrl: env.BASE_URL?.trim() ? env.BASE_URL.trim().replace(/\/+$/, '') : null,
+    // Пустой BASE_URL (в т.ч. «/» из окружения тестов) — всё равно «не задан».
+    baseUrl: env.BASE_URL?.trim().replace(/\/+$/, '') || null,
     staticDir: staticDir && existsSync(staticDir) ? staticDir : null,
     mediaDir,
     limits: {

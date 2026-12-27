@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import type {
+  DefensePayload,
   MorningResultPayload,
+  NominationsPayload,
   PlayerEliminatedPayload,
   Role,
   VoteCastPayload,
   VoteResultPayload,
+  VoteSpeechPayload,
 } from '../api/protocol';
 import { ROLE_HINTS, ROLE_NAMES } from '../lib/phases';
 import { useCountdown } from '../lib/useCountdown';
@@ -44,6 +47,196 @@ export function DayPanel({ roundNo, role, morning, speakerSeat }: DayPanelProps)
   );
 }
 
+type NominationChoice = number[] | 'abstain' | null;
+
+interface NominationPanelProps {
+  nominations: NominationsPayload | null;
+  mySeat: number;
+  busy: boolean;
+  /** Пустой список — «воздержался»; повторная отправка заменяет выбор. */
+  onNominate: (targetSeats: number[]) => void;
+}
+
+/**
+ * Выставление кандидатов на голосование в дне: до двух других живых игроков
+ * или «воздержался». Выбор можно менять до конца обсуждения.
+ */
+export function NominationPanel({ nominations, mySeat, busy, onNominate }: NominationPanelProps) {
+  const you = nominations?.you ?? null;
+  const youKey = you === null ? 'none' : you.join(',');
+  const [choice, setChoice] = useState<NominationChoice>(() =>
+    you === null ? null : you.length === 0 ? 'abstain' : [...you],
+  );
+
+  useEffect(() => {
+    setChoice(you === null ? null : you.length === 0 ? 'abstain' : [...you]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [youKey]);
+
+  const aliveSeats = (nominations?.aliveSeats ?? []).filter((seat) => seat !== mySeat);
+  const selected = Array.isArray(choice) ? choice : [];
+  const nickBySeat = nominations?.nickBySeat ?? {};
+  const candidates = nominations?.candidates ?? [];
+  const toggle = (seat: number): void => {
+    setChoice((current) => {
+      const list = Array.isArray(current) ? current : [];
+      if (list.includes(seat)) {
+        const next = list.filter((item) => item !== seat);
+        return next.length === 0 ? null : next;
+      }
+      if (list.length >= 2) {
+        return list;
+      }
+      return [...list, seat].sort((left, right) => left - right);
+    });
+  };
+
+  return (
+    <section className="panel nomination-panel" aria-labelledby="nomination-title">
+      <p className="eyebrow">Кандидаты на голосование</p>
+      <h2 id="nomination-title">Кого выставить на голосование?</h2>
+      <p className="hint">
+        Выберите до двух других живых игроков или «воздержался». Выбор можно менять до конца
+        обсуждения. Если никто никого не выставит, голосование пройдёт по всем живым.
+      </p>
+      {candidates.length > 0 ? (
+        <p className="nomination-candidates" role="status">
+          Выставлены: {candidates.map((seat) => `№${seat}`).join(', ')}.
+        </p>
+      ) : (
+        <p className="muted">Пока никто никого не выставил.</p>
+      )}
+      <div className="seat-grid" role="group" aria-label="Выберите кандидатов">
+        {aliveSeats.map((seat) => {
+          const nick = nickBySeat[String(seat)] ?? null;
+          const isSelected = selected.includes(seat);
+          return (
+            <button
+              key={seat}
+              type="button"
+              className={
+                isSelected ? 'seat-button is-highlight is-selected' : 'seat-button'
+              }
+              aria-label={
+                nick === null
+                  ? `Выставить игрока №${seat}`
+                  : `Выставить игрока №${seat} (${nick})`
+              }
+              aria-pressed={isSelected}
+              disabled={busy}
+              onClick={() => toggle(seat)}
+            >
+              <span className="seat-number">{seat}</span>
+              {nick !== null && <span className="seat-nick">{nick}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        className={
+          choice === 'abstain'
+            ? 'button button-secondary abstain-button is-selected'
+            : 'button button-secondary abstain-button'
+        }
+        aria-pressed={choice === 'abstain'}
+        disabled={busy}
+        onClick={() => setChoice('abstain')}
+      >
+        Воздержался
+      </button>
+      <button
+        type="button"
+        className="button button-primary button-large"
+        disabled={choice === null || busy}
+        onClick={() => onNominate(choice === 'abstain' ? [] : [...(choice ?? [])])}
+      >
+        {busy ? 'Отправляем…' : 'Выставить на голосование'}
+      </button>
+      {you !== null && (
+        <p className="hint">
+          Ваш выбор: {you.length === 0 ? 'воздержались' : you.map((seat) => `№${seat}`).join(', ')}.
+        </p>
+      )}
+    </section>
+  );
+}
+
+interface DefensePanelProps {
+  defense: DefensePayload | null;
+  mySeat: number | null;
+}
+
+/**
+ * Оправдательные речи выставленных в дне: по 30 секунд каждому, затем
+ * голосование только по этим кандидатам. Автопереход по таймеру и кнопке ведущего.
+ */
+export function DefensePanel({ defense, mySeat }: DefensePanelProps) {
+  const remaining = useCountdown(defense?.deadlineAt ?? null);
+  if (!defense) {
+    return (
+      <section className="panel vote-speech-panel" aria-labelledby="defense-title">
+        <p className="eyebrow">Оправдания выставленных</p>
+        <h2 id="defense-title">Слово кандидатам</h2>
+        <p className="muted">Готовим оправдания…</p>
+      </section>
+    );
+  }
+  const isSpeaker = mySeat !== null && mySeat === defense.speakerSeat;
+  const nickBySeat = defense.nickBySeat ?? {};
+  const speakerNick =
+    defense.speakerSeat === null ? null : nickBySeat[String(defense.speakerSeat)] ?? null;
+  return (
+    <section className="panel vote-speech-panel" aria-labelledby="defense-title">
+      <p className="eyebrow">
+        Оправдания выставленных · {defense.speakerIndex + 1} из {defense.total}
+      </p>
+      <h2 id="defense-title">
+        {isSpeaker ? 'Ваша оправдательная речь' : 'Слово выставленному'}
+      </h2>
+      <p className="vote-speech-speaker" role="status">
+        {defense.speakerSeat === null
+          ? 'Выступает выставленный'
+          : `Говорит игрок №${defense.speakerSeat}`}
+        {speakerNick !== null ? ` — ${speakerNick}` : ''}
+      </p>
+      {defense.deadlineAt !== null && (
+        <p className="phase-line">
+          <span className="phase-timer" role="timer">
+            Осталось: {remaining} с
+          </span>
+        </p>
+      )}
+      <p>
+        {isSpeaker
+          ? 'У вас есть время, чтобы оправдаться перед городом. Когда время выйдет или ведущий передаст слово, выступит следующий выставленный, а затем начнётся голосование только по выставленным.'
+          : 'Выслушайте выставленных. После их речей голосование пройдёт только по этим кандидатам.'}
+      </p>
+      <ul className="vote-tallies vote-speech-list">
+        {defense.candidates.map((seat, index) => {
+          const nick = nickBySeat[String(seat)] ?? null;
+          return (
+            <li key={seat}>
+              <span className="views-seat">№{seat}</span>
+              {nick !== null && <span className="views-nick">{nick}</span>}
+              <span className="vote-tally-count">
+                {index < defense.speakerIndex
+                  ? 'выступил'
+                  : index === defense.speakerIndex
+                    ? 'говорит'
+                    : 'ждёт'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="hint">
+        Голосовать смогут все живые, но выбрать можно будет только выставленных кандидатов.
+      </p>
+    </section>
+  );
+}
+
 interface VoteWaitPanelProps {
   roundNo: number;
   /** В режиме телефонов игрок видит только счётчик (П-7). */
@@ -73,6 +266,83 @@ export function VoteWaitPanel({ roundNo, progress = null, note = null }: VoteWai
   );
 }
 
+interface VoteSpeechPanelProps {
+  speech: VoteSpeechPayload | null;
+  mySeat: number | null;
+}
+
+/**
+ * P-9: оправдательные речи кандидатов после первого равенства голосов.
+ * Говорит один кандидат; отсчёт — до конца его речи, затем слово переходит дальше
+ * или начинается переголосование среди тех же кандидатов.
+ */
+export function VoteSpeechPanel({ speech, mySeat }: VoteSpeechPanelProps) {
+  const remaining = useCountdown(speech?.deadlineAt ?? null);
+  if (!speech) {
+    return (
+      <section className="panel vote-speech-panel" aria-labelledby="vote-speech-title">
+        <p className="eyebrow">Оправдательные речи</p>
+        <h2 id="vote-speech-title">Слово кандидатам</h2>
+        <p className="muted">Готовим оправдательные речи…</p>
+      </section>
+    );
+  }
+  const isSpeaker = mySeat !== null && mySeat === speech.speakerSeat;
+  const nickBySeat = speech.nickBySeat ?? {};
+  const speakerNick =
+    speech.speakerSeat === null ? null : nickBySeat[String(speech.speakerSeat)] ?? null;
+  return (
+    <section className="panel vote-speech-panel" aria-labelledby="vote-speech-title">
+      <p className="eyebrow">
+        Оправдательные речи · {speech.speakerIndex + 1} из {speech.total}
+      </p>
+      <h2 id="vote-speech-title">
+        {isSpeaker ? 'Ваша оправдательная речь' : 'Слово кандидату'}
+      </h2>
+      <p className="vote-speech-speaker" role="status">
+        {speech.speakerSeat === null
+          ? 'Выступает кандидат'
+          : `Говорит игрок №${speech.speakerSeat}`}
+        {speakerNick !== null ? ` — ${speakerNick}` : ''}
+      </p>
+      {speech.deadlineAt !== null && (
+        <p className="phase-line">
+          <span className="phase-timer" role="timer">
+            Осталось: {remaining} с
+          </span>
+        </p>
+      )}
+      <p>
+        {isSpeaker
+          ? 'У вас есть время, чтобы оправдаться перед городом. Когда время выйдет или ведущий передаст слово, начнётся переголосование.'
+          : 'Выслушайте кандидатов. После речей состоится переголосование только среди них.'}
+      </p>
+      <ul className="vote-tallies vote-speech-list">
+        {speech.candidates.map((seat, index) => {
+          const nick = nickBySeat[String(seat)] ?? null;
+          return (
+            <li key={seat}>
+              <span className="views-seat">№{seat}</span>
+              {nick !== null && <span className="views-nick">{nick}</span>}
+              <span className="vote-tally-count">
+                {index < speech.speakerIndex
+                  ? 'выступил'
+                  : index === speech.speakerIndex
+                    ? 'говорит'
+                    : 'ждёт'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="hint">
+        После равенства на переголосовании выбрать можно только этих кандидатов; голосуют
+        все живые игроки.
+      </p>
+    </section>
+  );
+}
+
 type VoteChoice = number | 'abstain' | null;
 
 interface VoteCastPanelProps {
@@ -81,6 +351,8 @@ interface VoteCastPanelProps {
   doubleExile?: boolean;
   /** В переголосовании список мест ограничен лидерами предыдущего тура. */
   revote?: boolean;
+  /** Цель — только выставленные в дне кандидаты (не переголосование). */
+  nominated?: boolean;
   mySeat: number;
   /** Все живые места или только лидеры переголосования. */
   seats: number[];
@@ -106,6 +378,7 @@ export function VoteCastPanel({
   ballotNo,
   doubleExile,
   revote = false,
+  nominated = false,
   mySeat,
   seats,
   deadlineAt,
@@ -131,9 +404,11 @@ export function VoteCastPanel({
   return (
     <section className="panel vote-cast-panel" aria-labelledby="vote-cast-title">
       <p className="eyebrow">
-        {revote ? 'Переголосование' : 'Голосование'}, тур {roundNo}
+        {revote ? 'Переголосование' : nominated ? 'Голосование по выставленным' : 'Голосование'}, тур {roundNo}
       </p>
-      <h2 id="vote-cast-title">{revote ? 'Переголосование' : 'Ваш голос'}</h2>
+      <h2 id="vote-cast-title">
+        {revote ? 'Переголосование' : nominated ? 'Голосование по выставленным' : 'Ваш голос'}
+      </h2>
       {doubleExile && <p className="hint">Двойное изгнание, голосование {ballotNo} из 2.</p>}
 
       {deadlineAt !== null && !voted && (
@@ -161,7 +436,9 @@ export function VoteCastPanel({
           <p className="hint">
             {revote
               ? 'Голосуют все живые игроки. Выбрать можно только лидеров первого тура.'
-              : 'Выберите номер живого игрока. Свой номер недоступен.'}
+              : nominated
+                ? 'Голосуют все живые игроки. Выбрать можно только выставленных кандидатов.'
+                : 'Выберите номер живого игрока. Свой номер недоступен.'}
           </p>
 
           <div className="seat-grid" role="group" aria-label="Выберите номер игрока">
@@ -262,9 +539,9 @@ export function VoteResultPanel({ result }: VoteResultPanelProps) {
       )}
       <p className="vote-outcome">
         {result.doubleExileQueued
-          ? 'Повторное равенство. В следующем круге будут два голосования.'
+          ? 'Повторное голосование: голоса снова разделились. В следующем туре будем выгонять сразу двух игроков.'
           : result.revote
-          ? 'Равенство максимумов — переголосование только среди лидеров.'
+          ? 'Равенство максимумов — переголосование только среди лидеров. Сначала кандидаты говорят по 30 секунд.'
           : result.eliminatedSeat === null
             ? 'Никто не изгнан.'
             : `Изгнан игрок №${result.eliminatedSeat}.`}

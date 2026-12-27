@@ -10,6 +10,7 @@ import {
   kickPlayer,
   leaveRoom,
   reorderPlayers,
+  resumeHost,
   resumePlayer,
   roomState,
   setupLobby,
@@ -201,5 +202,39 @@ describe('комнаты и лобби', () => {
     const state = await unwrap(roomState(lobby.host));
     expect(state.players.map((player) => player.nick)).toEqual(['Игрок 2', 'Игрок 3']);
     expect(state.players.map((player) => player.seat)).toEqual([1, 2]);
+  });
+});
+
+describe('ссылка на комнату для QR-кода', () => {
+  it('с LAN-адресом отдаёт абсолютный URL с этим адресом и портом, а не localhost', async () => {
+    const lanServer = await startTestServer({ lanAddress: '192.168.0.114' });
+    const host = await connectClient(lanServer.url);
+    try {
+      const created = await unwrap(createRoom(host));
+      expect(created.joinUrl).toBe(`http://192.168.0.114:${lanServer.port}/r/${created.code}`);
+
+      const resumedHost = await connectClient(lanServer.url, created.hostToken);
+      const resumed = await unwrap(resumeHost(resumedHost));
+      expect(resumed.joinUrl).toBe(`http://192.168.0.114:${lanServer.port}/r/${created.code}`);
+      resumedHost.disconnect();
+    } finally {
+      host.disconnect();
+      await lanServer.close();
+    }
+  });
+
+  it('BASE_URL важнее LAN-адреса', async () => {
+    const lanServer = await startTestServer({
+      lanAddress: '192.168.0.114',
+      baseUrl: 'https://mafia.example',
+    });
+    const host = await connectClient(lanServer.url);
+    try {
+      const created = await unwrap(createRoom(host));
+      expect(created.joinUrl).toBe(`https://mafia.example/r/${created.code}`);
+    } finally {
+      host.disconnect();
+      await lanServer.close();
+    }
   });
 });

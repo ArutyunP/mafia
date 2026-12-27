@@ -37,7 +37,8 @@ export function testPlayers(n: number): Player[] {
 export function newGame(options: TestGameOptions = {}): GameState {
   return createGame({
     players: testPlayers(options.n ?? 8),
-    settings: options.settings,
+    // Исторические сценарии ядра написаны под голосование ведущего; тесты app задают режим явно.
+    settings: { votingMode: 'host', ...options.settings },
     composition: options.composition,
     seed: options.seed ?? 7,
   });

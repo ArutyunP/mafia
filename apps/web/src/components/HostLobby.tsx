@@ -19,6 +19,9 @@ interface HostLobbyProps {
   onDismissNotice: () => void;
   onKick: (playerId: string) => void;
   onMove: (playerId: string, direction: -1 | 1) => void;
+  onAddBot?: () => void;
+  onNewRoom?: () => void;
+  creatingRoom?: boolean;
   onSettingsChange: (patch: Partial<Settings>) => void;
   onCompositionSave: (composition: Composition) => void;
   onStart: () => void;
@@ -39,6 +42,9 @@ export function HostLobby({
   onDismissNotice,
   onKick,
   onMove,
+  onAddBot,
+  onNewRoom,
+  creatingRoom = false,
   onSettingsChange,
   onCompositionSave,
   onStart,
@@ -141,6 +147,28 @@ export function HostLobby({
           players={state.players}
           hostControls={{ busy, onKick, onMove }}
         />
+        <div className="seat-list-actions">
+          {onAddBot && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={onAddBot}
+              disabled={busy || total >= 20}
+            >
+              🤖 Добавить бота
+            </button>
+          )}
+          {onNewRoom && (
+            <button
+              type="button"
+              className="button button-quiet"
+              onClick={onNewRoom}
+              disabled={creatingRoom}
+            >
+              {creatingRoom ? 'Создаём…' : 'Создать новую комнату'}
+            </button>
+          )}
+        </div>
         <p className="hint">Стрелками меняйте порядок мест; номера пересчитаются 1..N.</p>
       </section>
 

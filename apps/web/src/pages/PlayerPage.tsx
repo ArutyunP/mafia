@@ -3,29 +3,39 @@ import type {
   ActionOptionsPayload,
   CardViewMode,
   CheckResultPayload,
+  DefensePayload,
   ErrorPayload,
   GameFinishedPayload,
+  LastWordPayload,
+  MafiaHintPayload,
   MafiaTeamPayload,
   MorningResultPayload,
+  NominationsPayload,
   PhaseChangedPayload,
   PlayerCardState,
   PlayerEliminatedPayload,
   RoleAssignedPayload,
   RoomStatePayload,
+  SpeechPayload,
   VoteCastPayload,
   VoteResultPayload,
+  VoteSpeechPayload,
   VoteStatePayload,
 } from '../api/protocol';
 import { CardPanel } from '../components/CardPanel';
 import { CheckAnswerBanner } from '../components/CheckAnswerBanner';
 import {
   DayPanel,
+  DefensePanel,
   EliminatedPanel,
+  NominationPanel,
   VoteCastPanel,
   VoteResultPanel,
+  VoteSpeechPanel,
   VoteWaitPanel,
 } from '../components/DayVotePanels';
 import { PlayerFinalPanel } from '../components/FinalPanels';
+import { GreetingPanel } from '../components/GreetingPanel';
 import { MafiaTeamScreen } from '../components/MafiaTeam';
 import { NightActionPanel } from '../components/NightActionPanel';
 import { CitySleepPanel, MorningPanel } from '../components/NightPanels';
@@ -33,6 +43,11 @@ import { NoticeBanner } from '../components/Banners';
 import { PlayerEntry } from '../components/PlayerEntry';
 import { PlayerLobby } from '../components/PlayerLobby';
 import { RemoteNotice } from '../components/RemoteNotice';
+import {
+  LastWordPanel,
+  MafiaHintBanner,
+  SpeechFeed,
+} from '../components/SpeechFeed';
 import { TopBar } from '../components/TopBar';
 import { audioEngine, type AudioSnapshot } from '../lib/audio';
 import {
@@ -110,6 +125,13 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
   const [selfOut, setSelfOut] = useState<PlayerEliminatedPayload | null>(null);
   const [voteState, setVoteState] = useState<VoteStatePayload | null>(null);
   const [voteResult, setVoteResult] = useState<VoteResultPayload | null>(null);
+  const [voteSpeech, setVoteSpeech] = useState<VoteSpeechPayload | null>(null);
+  const [nominations, setNominations] = useState<NominationsPayload | null>(null);
+  const [defense, setDefense] = useState<DefensePayload | null>(null);
+  const [nominating, setNominating] = useState(false);
+  const [lastWord, setLastWord] = useState<LastWordPayload | null>(null);
+  const [speeches, setSpeeches] = useState<SpeechPayload[]>([]);
+  const [mafiaHint, setMafiaHint] = useState<MafiaHintPayload | null>(null);
   const [myVote, setMyVote] = useState<VoteCastPayload | null>(null);
   const [votedRound, setVotedRound] = useState<number | null>(null);
   const [daySpeaker, setDaySpeaker] = useState<number | null>(null);
@@ -155,6 +177,12 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
         setSelfOut(null);
         setVoteState(null);
         setVoteResult(null);
+        setVoteSpeech(null);
+        setNominations(null);
+        setDefense(null);
+        setLastWord(null);
+        setSpeeches([]);
+        setMafiaHint(null);
         setMyVote(null);
         setVotedRound(null);
         setMorning(null);
@@ -183,6 +211,12 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
       setMorning(null);
       setVoteState(null);
       setVoteResult(null);
+      setVoteSpeech(null);
+      setNominations(null);
+      setDefense(null);
+      setLastWord(null);
+      setSpeeches([]);
+      setMafiaHint(null);
       setMyVote(null);
       setVotedRound(null);
       setDaySpeaker(null);
@@ -223,6 +257,21 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
           setVoteResult(null);
           setMyVote(null);
           setVotedRound(null);
+        }
+        if (payload.phase !== 'vote_speech') {
+          setVoteSpeech(null);
+        }
+        if (payload.phase !== 'day') {
+          setNominations(null);
+        }
+        if (payload.phase !== 'defense') {
+          setDefense(null);
+        }
+        if (payload.phase !== 'last_word') {
+          setLastWord(null);
+        }
+        if (payload.phase !== 'mafia_shot') {
+          setMafiaHint(null);
         }
         if (payload.phase !== 'day') {
           setDaySpeaker(null);
@@ -311,9 +360,60 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
         }
       }
     });
+    const offVoteSpeech = socket.on('vote:speech', (payload) => {
+      if (!cancelled) {
+        setVoteSpeech(payload);
+        setLivePhase((current) =>
+          current && current.phase === 'vote_speech'
+            ? { ...current, deadlineAt: payload.deadlineAt }
+            : current,
+        );
+      }
+    });
+    const offNominations = socket.on('day:nominations', (payload) => {
+      if (!cancelled) {
+        setNominations(payload);
+      }
+    });
+    const offDefense = socket.on('day:defense', (payload) => {
+      if (!cancelled) {
+        setDefense(payload);
+        setLivePhase((current) =>
+          current && current.phase === 'defense'
+            ? { ...current, deadlineAt: payload.deadlineAt }
+            : current,
+        );
+      }
+    });
+    const offLastWord = socket.on('last_word', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setLastWord(payload);
+      setLivePhase((current) =>
+        current && current.phase === 'last_word'
+          ? { ...current, deadlineAt: payload.deadlineAt }
+          : current,
+      );
+    });
+    const offSpeech = socket.on('speech', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setSpeeches((current) => [...current, payload].slice(-20));
+      if (remoteRef.current && payload.phraseIds.length > 0) {
+        audioEngine.playSequence(payload.phraseIds, { gapMs: 120, duck: true });
+      }
+    });
+    const offHint = socket.on('mafia:hint', (payload) => {
+      if (!cancelled) {
+        setMafiaHint(payload);
+      }
+    });
     const offFinished = socket.on('game:finished', (payload) => {
       if (!cancelled) {
         setFinished(payload);
+        setLastWord(null);
         if (remoteRef.current) {
           audioEngine.playSequence(finalPhrases(payload.winner), { gapMs: 120 });
           audioEngine.playMusic('M3');
@@ -321,9 +421,7 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
       }
     });
     const offAborted = socket.on('game:aborted', () => {
-      if (!cancelled && remoteRef.current) {
-        audioEngine.playPhrase('P20');
-      }
+      // P20 играет обработчик game:finished с winner='aborted'.
     });
     const offDenied = socket.on('card:denied', () => {
       if (cancelled) {
@@ -408,6 +506,12 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
       offVoteState();
       offDaySpeaker();
       offVoteResult();
+      offVoteSpeech();
+      offNominations();
+      offDefense();
+      offLastWord();
+      offSpeech();
+      offHint();
       offFinished();
       offAborted();
       offDenied();
@@ -461,6 +565,12 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
     setSelfOut(null);
     setVoteState(null);
     setVoteResult(null);
+    setVoteSpeech(null);
+    setNominations(null);
+    setDefense(null);
+    setLastWord(null);
+    setSpeeches([]);
+    setMafiaHint(null);
     setMyVote(null);
     setVotedRound(null);
     setFinished(null);
@@ -535,6 +645,22 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
     setAcceptedSeat(result.data.targetSeat);
   };
 
+  /** Выставление кандидатов в дне: пустой список — «воздержался». */
+  const nominate = async (targetSeats: number[]): Promise<void> => {
+    if (nominating) {
+      return;
+    }
+    setNominating(true);
+    setError(null);
+    const result = await socket.dayNominate(targetSeats);
+    setNominating(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setNominations(result.data);
+  };
+
   /** Голос с телефона: один на тур, повторно сервер вернёт `E_ALREADY_VOTED`. */
   const castBallot = async (targetSeat: number | null, abstain: boolean): Promise<void> => {
     if (!voteState || casting) {
@@ -572,7 +698,8 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
     options !== null && gamePhase !== null && options.phase === gamePhase && actionKindOfPhase(gamePhase) !== null;
   const hideSleepForMafia =
     gamePhase === 'mafia_meet' && role !== null && isMafiaRole(role.role);
-  const selfShown = selfOut !== null && finished === null;
+  const showLastWord = gamePhase === 'last_word';
+  const selfShown = selfOut !== null && finished === null && !showLastWord;
   const votingMode = room?.settings.votingMode ?? 'host';
   const roundNo = livePhase?.roundNo ?? room?.game?.roundNo ?? 0;
   const canCastVote =
@@ -643,6 +770,8 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
               <CheckAnswerBanner check={check} onDismiss={() => setCheck(null)} />
             )}
 
+            {gamePhase === 'mafia_shot' && <MafiaHintBanner hint={mafiaHint} />}
+
             {remote && cardHint && (
               <RemoteNotice hint={REMOTE_CARD_HINT} onDismiss={dismissCardHint} />
             )}
@@ -675,6 +804,22 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
                   />
                 )}
 
+                {gamePhase === 'greeting' && <GreetingPanel seat={seat} nick={nick} />}
+
+                {gamePhase === 'defense' && <DefensePanel defense={defense} mySeat={seat} />}
+
+                {gamePhase === 'vote_speech' && (
+                  <VoteSpeechPanel speech={voteSpeech} mySeat={seat} />
+                )}
+
+                {showLastWord && <LastWordPanel lastWord={lastWord} mySeat={seat} />}
+
+                {(gamePhase === 'day' ||
+                  gamePhase === 'defense' ||
+                  gamePhase === 'vote' ||
+                  gamePhase === 'vote_speech' ||
+                  gamePhase === 'last_word') && <SpeechFeed speeches={speeches} />}
+
                 {gamePhase === 'morning' && (
                   <MorningPanel
                     result={morning}
@@ -689,6 +834,15 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
                     role={role.role}
                     morning={morning}
                     speakerSeat={daySpeaker}
+                  />
+                )}
+
+                {gamePhase === 'day' && (
+                  <NominationPanel
+                    nominations={nominations}
+                    mySeat={seat}
+                    busy={nominating}
+                    onNominate={(targetSeats) => void nominate(targetSeats)}
                   />
                 )}
 
@@ -708,7 +862,10 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
                         roundNo={voteState.roundNo}
                         ballotNo={voteState.ballotNo}
                         doubleExile={voteState.doubleExile}
-                        revote={voteState.candidates !== null}
+                        revote={voteState.revote ?? voteState.candidates !== null}
+                        nominated={
+                          voteState.revote === false && voteState.candidates !== null
+                        }
                         mySeat={seat}
                         seats={voteState.candidates ?? voteState.seats}
                         deadlineAt={voteState.deadlineAt}
@@ -725,9 +882,11 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
                         roundNo={voteState.roundNo}
                         progress={{ voted: voteState.votedCount, total: voteState.total }}
                         note={
-                          voteState.candidates !== null
-                            ? 'В переголосовании голосуют только лидеры первого тура.'
-                            : null
+                          (voteState.revote ?? voteState.candidates !== null)
+                            ? 'В переголосовании голосуют все живые, выбрать можно только лидеров первого тура.'
+                            : voteState.candidates !== null
+                              ? 'Голосование идёт только по выставленным кандидатам.'
+                              : null
                         }
                       />
                     )

@@ -29,6 +29,7 @@ import type {
   GameInfo,
   GameStartedPayload,
   MeView,
+  HostRoomSummary,
   PlayerEliminatedPayload,
   RoleAssignedPayload,
   RoomStatePayload,
@@ -49,6 +50,12 @@ export interface LobbyServiceOptions {
   limits: LimitSettings;
   roomCreateEnabled: boolean;
   baseUrl: string | null;
+  /**
+   * Абсолютный origin для ссылки/QR, когда `baseUrl` не задан: обычно
+   * `http://<LAN-IP>:<port>`, чтобы телефоны в той же сети видели сервер.
+   * `null` — ссылка остаётся относительной.
+   */
+  joinOrigin?: () => string | null;
   now?: () => number;
 }
 
@@ -271,6 +278,70 @@ export class LobbyService {
     return { room, player, state: this.buildState(room, session), role, game: gameInfo, eliminated };
   }
 
+  /**
+   * `host:add_bot` (§4.11.1): бот занимает свободное место в лобби.
+   * Токен генерируется случайным и недоступен игрокам; сокета у бота нет.
+   */
+  addBot(roomId: string, rawNick?: string): PlayerRow {
+    const room = this.requireOpenRoom(roomId);
+    this.requireLobby(room.id);
+    const players = this.options.playerRepo.listActive(room.id);
+    if (players.length >= MAX_PLAYERS) {
+      throw new ServerError('E_ROOM_FULL', 'В комнате уже 20 игроков');
+    }
+    const existing = new Set(players.map((player) => player.nick.toLowerCase()));
+    let nick: string;
+    if (rawNick !== undefined) {
+      const candidate = this.validateNick(rawNick);
+      if (existing.has(candidate.toLowerCase())) {
+        throw new ServerError('E_NICK_INVALID', 'Игрок с таким ником уже есть в комнате');
+      }
+      nick = candidate;
+    } else {
+      let index = 1;
+      while (existing.has(`Бот ${index}`.toLowerCase())) {
+        index += 1;
+      }
+      nick = `Бот ${index}`;
+    }
+    return this.options.playerRepo.create({
+      id: ulid(this.now()),
+      roomId: room.id,
+      nick,
+      seat: players.length + 1,
+      tokenHash: hashToken(createToken()),
+      joinedAt: this.now(),
+      isBot: true,
+    });
+  }
+
+  /** `host:rooms` (§4.11.5): сводка по комнатам из локального списка браузера. */
+  roomsByTokens(tokens: readonly string[]): HostRoomSummary[] {
+    const rooms: HostRoomSummary[] = [];
+    for (const token of tokens.slice(0, 10)) {
+      if (typeof token !== 'string' || token.length === 0) {
+        continue;
+      }
+      const room = this.options.roomRepo.findByHostTokenHash(hashToken(token));
+      if (!room) {
+        continue;
+      }
+      const running = this.options.gameRepo.findRunning(room.id);
+      const current = running ? this.options.gameRepo.currentPhase(running.id) : null;
+      rooms.push({
+        token,
+        code: room.code,
+        status: room.status,
+        phase: current?.phase ?? null,
+        roundNo: current?.roundNo ?? null,
+        players: this.options.playerRepo.listActive(room.id).length,
+        running: running !== undefined,
+        finished: !running && this.options.gameRepo.latestFinished(room.id) !== undefined,
+      });
+    }
+    return rooms;
+  }
+
   kick(roomId: string, playerId: string): PlayerRow {
     const room = this.requireOpenRoom(roomId);
     this.requireLobby(room.id);
@@ -411,7 +482,11 @@ export class LobbyService {
     let state: GameState;
     try {
       state = createGame({
-        players: players.map((player) => ({ id: player.id, nick: player.nick })),
+        players: players.map((player) => ({
+          id: player.id,
+          nick: player.nick,
+          isBot: player.is_bot === 1,
+        })),
         settings: settingsPart(settings),
         composition,
         seed: randomInt(1, 2 ** 31),
@@ -437,6 +512,7 @@ export class LobbyService {
         id: player.id,
         nick: player.nick,
         seat: player.seat,
+        isBot: player.isBot,
       })),
     };
 
@@ -503,7 +579,8 @@ export class LobbyService {
         id: player.id,
         nick: player.nick,
         seat: player.seat,
-        connected: this.isConnected(player.id),
+        connected: player.is_bot === 1 ? true : this.isConnected(player.id),
+        isBot: player.is_bot === 1,
       })),
       me,
       game: gameInfo,
@@ -613,10 +690,9 @@ export class LobbyService {
     throw new ServerError('E_SERVER', 'Не удалось сгенерировать уникальный код комнаты');
   }
 
-  /** Адрес комнаты для QR и ссылки: абсолютный при BASE_URL, иначе относительный. */
+  /** Адрес комнаты для QR и ссылки: BASE_URL, иначе LAN-origin сервера, иначе относительный. */
   joinUrl(code: string): string {
-    return this.options.baseUrl
-      ? `${this.options.baseUrl}/r/${code}`
-      : `/r/${code}`;
+    const origin = this.options.baseUrl || this.options.joinOrigin?.() || null;
+    return origin ? `${origin}/r/${code}` : `/r/${code}`;
   }
 }

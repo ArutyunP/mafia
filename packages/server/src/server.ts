@@ -14,11 +14,13 @@ import { RoomRepository } from './db/room-repo.js';
 import { StatsRepository } from './db/stats-repo.js';
 import { VoteRepository } from './db/vote-repo.js';
 import { runTtl } from './db/ttl.js';
+import { BotService, type BotServiceOptions } from './game/bot-service.js';
 import { CardService } from './game/card-service.js';
 import { GameService } from './game/game-service.js';
 import { StatsService } from './game/stats-service.js';
 import { normalizeCode } from './tokens.js';
 import { checkMedia } from './media.js';
+import { detectLanAddress } from './network.js';
 import { LobbyService } from './rooms/lobby-service.js';
 import { registerSocketHandlers, type MafiaIOServer } from './realtime/socket-server.js';
 
@@ -30,6 +32,7 @@ export interface MafiaServerHandle {
   gameService: GameService;
   cardService: CardService;
   statsService: StatsService;
+  botService: BotService;
   config: ServerConfig;
   port: number;
   listen(port?: number): Promise<number>;
@@ -41,6 +44,13 @@ export interface CreateServerOptions extends Omit<Partial<ServerConfig>, 'gameTi
   gameTiming?: Partial<GameTimingSettings>;
   /** Отключить фоновые джобы (TTL, чистка лимитов) — нужно интеграционным тестам. */
   disableBackgroundJobs?: boolean;
+  /** Настройки серверного движка ботов (задержки реплик/голосов). */
+  botOptions?: BotServiceOptions;
+  /**
+   * IPv4 для ссылки/QR-кода, когда `BASE_URL` не задан. `null` — отключить
+   * автоподбор и отдавать относительную ссылку (удобно тестам).
+   */
+  lanAddress?: string | null;
 }
 
 interface HealthPayload {
@@ -71,6 +81,14 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
   const actionRepo = new ActionRepository(db);
   const voteRepo = new VoteRepository(db);
   const cardViewRepo = new CardViewRepository(db);
+  // Ссылка и QR для телефонов: BASE_URL, иначе LAN-IP машины с портом, а не localhost.
+  const lanAddress =
+    options.lanAddress !== undefined
+      ? options.lanAddress
+      : config.baseUrl
+        ? null
+        : detectLanAddress();
+  let actualPort = config.port;
   const service = new LobbyService({
     roomRepo,
     playerRepo,
@@ -78,6 +96,13 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
     limits: config.limits,
     roomCreateEnabled: config.roomCreateEnabled,
     baseUrl: config.baseUrl,
+    joinOrigin: () => {
+      if (!lanAddress) {
+        return null;
+      }
+      const portPart = actualPort === 80 ? '' : `:${actualPort}`;
+      return `http://${lanAddress}${portPart}`;
+    },
   });
   const gameService = new GameService({
     gameRepo,
@@ -92,6 +117,8 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
     cardRequestCooldownMs: config.gameTiming.cardRequestCooldownMs,
   });
   const statsService = new StatsService(new StatsRepository(db), roomRepo);
+  const botService = new BotService(gameService, options.botOptions);
+  botService.attach();
 
   const fastify = Fastify({
     logger: false,
@@ -114,6 +141,7 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
     const room = roomRepo.findById(game.room_id);
     if (room) {
       gameService.resume(room.id, room.code);
+      botService.kick(room.id);
     }
   }
 
@@ -203,8 +231,6 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
     ttlTimer.unref();
   }
 
-  let actualPort = config.port;
-
   const handle: MafiaServerHandle = {
     fastify,
     io,
@@ -213,6 +239,7 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
     gameService,
     cardService,
     statsService,
+    botService,
     config,
     get port() {
       return actualPort;
@@ -229,6 +256,7 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
         clearInterval(ttlTimer);
         ttlTimer = null;
       }
+      botService.dispose();
       gameService.dispose();
       await new Promise<void>((resolve) => {
         io.close(() => resolve());

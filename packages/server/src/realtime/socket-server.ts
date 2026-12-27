@@ -1,3 +1,4 @@
+import type { SpeechKind } from '@mafia/core';
 import type { Server, Socket } from 'socket.io';
 import type {
   Ack,
@@ -203,6 +204,25 @@ export function registerSocketHandlers(
       if (voteResult) {
         socket.emit('vote:result', voteResult);
       }
+      const voteSpeech = gameService.voteSpeechFor(resumed.room.id);
+      if (voteSpeech) {
+        socket.emit('vote:speech', voteSpeech);
+      }
+      const nominations = gameService.nominationsFor(resumed.room.id, null);
+      if (nominations) {
+        socket.emit('day:nominations', nominations);
+      }
+      const defense = gameService.defenseFor(resumed.room.id);
+      if (defense) {
+        socket.emit('day:defense', defense);
+      }
+      const lastWord = gameService.lastWordFor(resumed.room.id);
+      if (lastWord) {
+        socket.emit('last_word', lastWord);
+      }
+      for (const speech of gameService.speechesFor(resumed.room.id)) {
+        socket.emit('speech', speech);
+      }
       const dayTimer = gameService.dayTimerFor(resumed.room.id);
       if (dayTimer) {
         socket.emit('day:timer', dayTimer);
@@ -266,6 +286,32 @@ export function registerSocketHandlers(
     if (voteResult) {
       socket.emit('vote:result', voteResult);
     }
+    const voteSpeech = gameService.voteSpeechFor(resumed.room.id);
+    if (voteSpeech) {
+      socket.emit('vote:speech', voteSpeech);
+    }
+    const nominations = gameService.nominationsFor(resumed.room.id, resumed.player.id);
+    if (nominations) {
+      socket.emit('day:nominations', nominations);
+    }
+    const defense = gameService.defenseFor(resumed.room.id);
+    if (defense) {
+      socket.emit('day:defense', defense);
+    }
+    const lastWord = gameService.lastWordFor(resumed.room.id);
+    if (lastWord) {
+      socket.emit('last_word', lastWord);
+    }
+    for (const speech of gameService.speechesFor(resumed.room.id)) {
+      socket.emit('speech', speech);
+    }
+    if (resumed.game?.phase === 'mafia_shot') {
+      const hint = gameService.mafiaHint(resumed.room.id);
+      const isMafia = resumed.role?.role === 'mafia' || resumed.role?.role === 'don';
+      if (hint && isMafia) {
+        socket.emit('mafia:hint', hint);
+      }
+    }
     if (resumed.game?.phase === 'day') {
       const dayTimer = gameService.dayTimerFor(resumed.room.id);
       socket.emit('day:speaker', { speakerSeat: dayTimer?.speakerSeat ?? null });
@@ -279,7 +325,7 @@ export function registerSocketHandlers(
 
   // Смена фазы: широковещательный `phase:changed`, адресные опции действия,
   // прогресс и итог ночи — только ведущему, публичные итоги — всем.
-  gameService.onPhase(({ code, announce, payload, mafiaTeam, publicEvents, actionOptions, hostActions, nightResult, voteState, dayTimer }) => {
+  gameService.onPhase(({ roomId, code, announce, payload, mafiaTeam, publicEvents, actionOptions, hostActions, nightResult, voteState, voteSpeech, nominations, defense, lastWord, dayTimer }) => {
     if (announce) {
       io.to(code).emit('phase:changed', payload);
     }
@@ -314,6 +360,41 @@ export function registerSocketHandlers(
         });
       }
     }
+    if (voteSpeech) {
+      io.to(code).emit('vote:speech', voteSpeech);
+    }
+    if (nominations) {
+      // Выставления дня: ведущему — список, каждому игроку — ещё и его выбор.
+      void emitToHosts(code, (target) => target.emit('day:nominations', nominations));
+      void emitToPlayers(code, (target) => {
+        const session = target.data.session;
+        if (!session || session.kind !== 'player') {
+          return;
+        }
+        const own = gameService.nominationsFor(session.roomId, session.playerId);
+        if (own) {
+          target.emit('day:nominations', own);
+        }
+      });
+    }
+    if (defense) {
+      io.to(code).emit('day:defense', defense);
+    }
+    if (lastWord) {
+      io.to(code).emit('last_word', lastWord);
+    }
+    if (payload.phase === 'mafia_shot') {
+      // Б-12: подсказка дона — только живой мафии-человеку, адресно.
+      const hint = gameService.mafiaHint(roomId);
+      const context = gameService.botContext(roomId);
+      if (hint && context) {
+        for (const player of context.state.players) {
+          if (player.alive && !player.isBot && (player.role === 'mafia' || player.role === 'don')) {
+            io.to(playerRoom(player.id)).emit('mafia:hint', hint);
+          }
+        }
+      }
+    }
     if (payload.phase === 'day') {
       const timer = dayTimer ?? {
         speakerSeat: null,
@@ -339,12 +420,32 @@ export function registerSocketHandlers(
         case 'vote_result':
           io.to(code).emit('vote:result', event.payload as unknown as VoteResultPayload);
           break;
+        case 'player_speech':
+          io.to(code).emit('speech', {
+            seat: typeof event.payload.seat === 'number' ? event.payload.seat : 0,
+            nick: typeof event.payload.nick === 'string' ? event.payload.nick : '',
+            kind: event.payload.kind as SpeechKind,
+            targetSeat:
+              typeof event.payload.targetSeat === 'number' ? event.payload.targetSeat : null,
+            text: typeof event.payload.text === 'string' ? event.payload.text : '',
+            phraseIds: Array.isArray(event.payload.phraseIds)
+              ? (event.payload.phraseIds as string[])
+              : [],
+            at: typeof event.payload.at === 'number' ? event.payload.at : 0,
+          });
+          break;
         case 'game_finished':
           io.to(code).emit('game:finished', event.payload as unknown as GameFinishedPayload);
           break;
-        case 'game_aborted':
+        case 'game_aborted': {
           io.to(code).emit('game:aborted', { reason: 'host_aborted' });
+          // К-33: для живых клиентов показываем тот же финальный экран, что и при реконнекте.
+          const aborted = gameService.finalPayloadFor(roomId);
+          if (aborted) {
+            io.to(code).emit('game:finished', aborted);
+          }
           break;
+        }
         default:
           break;
       }
@@ -414,7 +515,8 @@ export function registerSocketHandlers(
         if (!token) {
           throw new ServerError('E_FORBIDDEN', 'Нет токена ведущего в handshake');
         }
-        return { state: attachHost(socket, token) };
+        const state = attachHost(socket, token);
+        return { state, joinUrl: service.joinUrl(state.code) };
       });
     });
 
@@ -460,6 +562,7 @@ export function registerSocketHandlers(
             nick: joined.player.nick,
             seat: joined.player.seat,
             connected: true,
+            isBot: false,
           },
         });
         if (firstConnection) {
@@ -530,6 +633,45 @@ export function registerSocketHandlers(
           target.data.session = null;
           target.disconnect(true);
         }
+        await broadcastState(session.code);
+        return service.stateFor(session);
+      });
+    });
+
+    socket.on('host:rooms', (payload, ack) => {
+      void run(socket, ack, () => {
+        const tokens =
+          isRecord(payload) && Array.isArray(payload.tokens)
+            ? payload.tokens.filter((item): item is string => typeof item === 'string')
+            : [];
+        return { rooms: service.roomsByTokens(tokens) };
+      });
+    });
+
+    socket.on('host:add_bot', (payload, ack) => {
+      void run(socket, ack, async () => {
+        const session = requireHost(socket);
+        const nick =
+          isRecord(payload) && typeof payload.nick === 'string' ? payload.nick : undefined;
+        const player = service.addBot(session.roomId, nick);
+        io.to(session.code).emit('player:joined', {
+          player: {
+            id: player.id,
+            nick: player.nick,
+            seat: player.seat,
+            connected: true,
+            isBot: true,
+          },
+        });
+        await broadcastState(session.code);
+        return service.stateFor(session);
+      });
+    });
+
+    socket.on('host:abort', (ack) => {
+      void run(socket, ack, async () => {
+        const session = requireHost(socket);
+        gameService.abort(session.roomId, session.code);
         await broadcastState(session.code);
         return service.stateFor(session);
       });
@@ -706,6 +848,23 @@ export function registerSocketHandlers(
           abstain ? null : targetSeat,
           abstain,
         );
+      });
+    });
+
+    socket.on('day:nominate', (payload, ack) => {
+      void run(socket, ack, () => {
+        const session = requirePlayer(socket);
+        if (!isRecord(payload) || !Array.isArray(payload.targetSeats)) {
+          throw new ServerError('E_TARGET_INVALID', 'Ожидается список номеров кандидатов');
+        }
+        const targetSeats: number[] = [];
+        for (const item of payload.targetSeats) {
+          if (typeof item !== 'number' || !Number.isInteger(item) || item < 1) {
+            throw new ServerError('E_TARGET_INVALID', 'Кандидат — номер живого места');
+          }
+          targetSeats.push(item);
+        }
+        return gameService.nominate(session.roomId, session.code, session.playerId, targetSeats);
       });
     });
 

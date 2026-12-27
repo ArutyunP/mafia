@@ -69,6 +69,26 @@ function voteOut(state: GameState, targetId: string, voterIds: string[]): GameSt
   return current;
 }
 
+describe('Знакомство после раздачи карт', () => {
+  it('после раздачи идёт знакомство, затем первая ночь', () => {
+    const startedAt = Date.now();
+    let state = newGame({ n: 8 });
+    expect(state.phase).toBe('dealing');
+    expect(state.round).toBe(0);
+
+    state = next(state);
+    expect(state.phase).toBe('greeting');
+    expect(state.phaseId).toBe(`${state.gameId}:0:greeting`);
+    expect(state.round).toBe(0);
+    expect(state.deadlineAt).toBeNull();
+
+    state = next(state);
+    expect(state.phase).toBe('night_intro');
+    expect(state.round).toBe(1);
+    expect(Date.now() - startedAt).toBeLessThan(100);
+  });
+});
+
 describe('Полная партия на 8 игроков без сервера', () => {
   it('проходит от раздачи до финала менее чем за 100 мс по сценарию команд', () => {
     // Arrange
@@ -98,11 +118,13 @@ describe('Полная партия на 8 игроков без сервера'
 
     // День 1 — изгнан мирный 2
     state = voteOut(state, civilians[1]!, [mafia[0]!, mafia[1]!, sheriffId]);
-    expect(state.phase).toBe('vote');
+    // v0.6: после изгнания голосованием — последнее слово изгнанного (30 с).
+    expect(state.phase).toBe('last_word');
     expect(countAlive(state)).toEqual({ mafia: 2, city: 4 });
 
-    // Act: ночь 2 — убит мирный 3, доктор лечит шерифа
+    // Act: ночь 2 — слово завершено, убит мирный 3, доктор лечит шерифа
     state = next(state);
+    expect(state.phase).toBe('night_intro');
     state = runNight(state, civilians[2]!, mafia[1]!, sheriffId);
     expect(countAlive(state)).toEqual({ mafia: 2, city: 3 });
     state = next(state);

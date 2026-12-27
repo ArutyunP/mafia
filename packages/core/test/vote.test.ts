@@ -7,6 +7,7 @@ import {
   eventsOfType,
   idByRole,
   idsByRole,
+  next,
   seatOfId,
   startVotingGame,
 } from './helpers';
@@ -86,7 +87,7 @@ describe('Голосование', () => {
     expect(result.state.vote?.votes[0]?.targetId).toBe(first);
   });
 
-  it('равенство запускает переголосование только среди лидеров', () => {
+  it('равенство запускает оправдательные речи, затем переголосование только среди лидеров', () => {
     // Arrange
     let state = startVotingGame({ n: 8 });
     const [left, right, outsider] = idsByRole(state, 'civilian');
@@ -101,24 +102,64 @@ describe('Голосование', () => {
     // Act
     state = applyOk(state, { type: 'close_vote' });
     const firstResult = state.vote?.result;
-    const candidates = state.vote?.candidates;
+
+    // Assert: речи кандидатов, затем переголосование
+    expect(firstResult?.tie).toBe(true);
+    expect(firstResult?.revote).toBe(true);
+    expect(firstResult?.eliminatedId).toBeNull();
+    expect(state.phase).toBe('vote_speech');
+    expect(state.voteSpeech).toMatchObject({
+      speakerIndex: 0,
+      roundNo: 2,
+      ballotNo: 1,
+      doubleExile: false,
+    });
+    expect(state.voteSpeech?.candidates).toEqual(
+      expect.arrayContaining([left, right]),
+    );
+    expect(state.voteSpeech?.candidates).toHaveLength(2);
+    expect(eventsOfType(state, 'vote_speech')).toHaveLength(1);
+    // Во время речей голосовать нельзя
+    const earlyAttempt = applyRaw(state, {
+      type: 'cast_vote',
+      actorId: outsider!,
+      targetSeat: seatOfId(state, left!),
+    });
+    expect(earlyAttempt.error?.code).toBe('E_NOT_YOUR_TURN');
+
+    // Первый кандидат выступил → слово второму
+    state = next(state);
+    expect(state.phase).toBe('vote_speech');
+    expect(state.voteSpeech?.speakerIndex).toBe(1);
+    expect(eventsOfType(state, 'vote_speech')).toHaveLength(2);
+
+    // Второй выступил → переголосование среди тех же кандидатов
+    state = next(state);
+    expect(state.phase).toBe('vote');
+    expect(state.voteSpeech).toBeNull();
+    expect(state.vote?.roundNo).toBe(2);
+    expect(state.vote?.candidates).toEqual(expect.arrayContaining([left, right]));
+    expect(state.vote?.candidates).toHaveLength(2);
+
     const outsiderAttempt = applyRaw(state, {
       type: 'cast_vote',
       actorId: outsider!,
       targetSeat: seatOfId(state, left!),
     });
-
-    // Assert
-    expect(firstResult?.tie).toBe(true);
-    expect(firstResult?.revote).toBe(true);
-    expect(firstResult?.eliminatedId).toBeNull();
-    expect(state.vote?.roundNo).toBe(2);
-    expect(candidates).toEqual(expect.arrayContaining([left, right]));
-    expect(candidates).toHaveLength(2);
     expect(outsiderAttempt.error).toBeUndefined();
+    // Целью переголосования может быть только кандидат
+    const notCandidate = state.players.find(
+      (player) => player.alive && !state.vote?.candidates?.includes(player.id),
+    )!;
+    const invalidTarget = applyRaw(state, {
+      type: 'cast_vote',
+      actorId: outsider!,
+      targetSeat: notCandidate.seat,
+    });
+    expect(invalidTarget.error?.code).toBe('E_TARGET_INVALID');
   });
 
-  it('повторное равенство в переголосовании — никто не изгнан, переход к ночи', () => {
+  it('повторное равенство в переголосовании — никто не изгнан, двойное изгнание в следующем туре', () => {
     // Arrange
     let state = startVotingGame({ n: 8 });
     const [left, right] = idsByRole(state, 'civilian');
@@ -130,6 +171,8 @@ describe('Голосование', () => {
     state = cast(state, mafia[1]!, right!);
     state = cast(state, doctorId, right!);
     state = applyOk(state, { type: 'close_vote' });
+    state = next(state);
+    state = next(state);
 
     // Act
     state = cast(state, left!, right!);
@@ -142,6 +185,7 @@ describe('Голосование', () => {
     expect(state.vote?.result?.eliminatedId).toBeNull();
     expect(eventsOfType(state, 'player_eliminated')).toHaveLength(0);
     expect(state.doubleExilePending).toBe(true);
+    expect(eventsOfType(state, 'vote_result').at(-1)?.payload.doubleExileQueued).toBe(true);
 
     state = applyOk(state, { type: 'next' });
     expect(state.phase).toBe('night_intro');
@@ -154,6 +198,40 @@ describe('Голосование', () => {
     state = applyOk(state, { type: 'next' });
     expect(state.vote).toMatchObject({ doubleExile: true, ballotNo: 2, closed: false });
     expect(state.players.find((player) => player.id === victim!.id)?.alive).toBe(false);
+  });
+
+  it('таймер оправдательной речи 30 с передаёт слово следующему и запускает переголосование', () => {
+    // Arrange
+    let state = startVotingGame({ n: 8 });
+    const [left, right] = idsByRole(state, 'civilian');
+    const mafia = idsByRole(state, 'mafia');
+    const sheriffId = idByRole(state, 'sheriff');
+    const doctorId = idByRole(state, 'doctor');
+    state = cast(state, mafia[0]!, left!);
+    state = cast(state, sheriffId, left!);
+    state = cast(state, mafia[1]!, right!);
+    state = cast(state, doctorId, right!);
+    const startedAt = 1_000_000;
+    state = applyOk(state, { type: 'close_vote', now: startedAt });
+    expect(state.phase).toBe('vote_speech');
+    expect(state.deadlineAt).toBe(startedAt + 30_000);
+
+    // Ранний таймаут отклоняется
+    const early = applyRaw(state, { type: 'phase_timeout', now: startedAt + 29_999 });
+    expect(early.error?.code).toBe('E_STATE_INVALID');
+
+    // Act: истекла речь первого кандидата
+    state = applyOk(state, { type: 'phase_timeout', now: startedAt + 30_000 });
+    expect(state.phase).toBe('vote_speech');
+    expect(state.voteSpeech?.speakerIndex).toBe(1);
+    expect(state.deadlineAt).toBe(startedAt + 60_000);
+
+    // Act: истекла речь второго — вход в переголосование
+    state = applyOk(state, { type: 'phase_timeout', now: startedAt + 60_000 });
+    expect(state.phase).toBe('vote');
+    expect(state.voteSpeech).toBeNull();
+    expect(state.vote?.candidates).toHaveLength(2);
+    expect(state.vote?.roundNo).toBe(2);
   });
 
   it('досрочное закрытие учитывает только поданные голоса', () => {

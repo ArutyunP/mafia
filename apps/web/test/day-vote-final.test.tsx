@@ -12,6 +12,7 @@ import {
   EliminatedPanel,
   VoteCastPanel,
   VoteResultPanel,
+  VoteSpeechPanel,
   VoteWaitPanel,
 } from '../src/components/DayVotePanels';
 import { HostVotePanel } from '../src/components/HostVotePanel';
@@ -334,6 +335,31 @@ describe('H-6 пульт ведущего: голосование', () => {
     expect(screen.getByText('Итог тура 1')).toBeTruthy();
     expect(screen.getByText('Изгнан игрок №2.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Закрыть голосование' })).toBeNull();
+  });
+});
+
+describe('P-9 оправдательные речи после равенства', () => {
+  it('говорящий кандидат видит свой экран, остальные — подсказку', () => {
+    const speech = {
+      roundNo: 2,
+      candidates: [1, 4],
+      speakerSeat: 4,
+      speakerIndex: 1,
+      total: 2,
+      deadlineAt: Date.now() + 25_000,
+      durationSec: 30,
+      nickBySeat: { '1': 'Аня', '4': 'Борис' },
+    };
+    const { rerender } = render(<VoteSpeechPanel speech={speech} mySeat={4} />);
+    expect(screen.getByText('Ваша оправдательная речь')).toBeTruthy();
+    expect(screen.getByText(/Говорит игрок №4 — Борис/)).toBeTruthy();
+    expect(screen.getByText(/Осталось: \d+ с/)).toBeTruthy();
+    expect(screen.getByText('выступил')).toBeTruthy();
+    expect(screen.getByText('говорит')).toBeTruthy();
+
+    rerender(<VoteSpeechPanel speech={speech} mySeat={2} />);
+    expect(screen.getByText('Слово кандидату')).toBeTruthy();
+    expect(screen.getByText(/переголосование только среди них/)).toBeTruthy();
   });
 });
 

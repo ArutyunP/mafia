@@ -6,7 +6,18 @@
 export type Role = 'civilian' | 'mafia' | 'don' | 'sheriff' | 'doctor';
 
 /** Основные состояния партии (§4.1.2). */
-export type MainPhase = 'lobby' | 'dealing' | 'night' | 'morning' | 'day' | 'vote' | 'finished';
+export type MainPhase =
+  | 'lobby'
+  | 'dealing'
+  | 'greeting'
+  | 'night'
+  | 'morning'
+  | 'day'
+  | 'defense'
+  | 'vote'
+  | 'vote_speech'
+  | 'last_word'
+  | 'finished';
 
 /** Ночные подфазы в фиксированном порядке (§4.1.3). */
 export type NightPhase =
@@ -41,16 +52,37 @@ export interface Settings {
 export interface Player {
   id: string;
   nick: string;
+  /** Встроенный бот: ходы делает серверный движок, а не сокет. */
+  isBot?: boolean;
 }
 
 /** Игрок внутри партии: место, роль, признак жизни. */
 export interface GamePlayer extends Player {
   seat: number;
   role: Role;
+  isBot: boolean;
   alive: boolean;
   eliminatedAtRound: number | null;
   eliminatedCause: 'night' | 'vote' | null;
 }
+
+/** Последнее слово изгнанного голосованием (§4.11.4). */
+export interface LastWord {
+  playerId: string;
+  ballotNo: 1 | 2;
+  doubleExile: boolean;
+}
+
+/** Виды реплик ботов (§4.11.3). */
+export type SpeechKind =
+  | 'sheriff_found_mafia'
+  | 'sheriff_found_civilian'
+  | 'sheriff_reveal'
+  | 'doctor_reveal'
+  | 'lie_doctor'
+  | 'lie_sheriff'
+  | 'lie_civilian'
+  | 'claim_civilian';
 
 /** Состав ролей; `mafia` — общее число чёрных, включая дона (§4.2.2). */
 export interface Composition {
@@ -116,17 +148,48 @@ export interface VoteResult {
   revote: boolean;
 }
 
+/** Выставление кандидатов живым игроком в дневной фазе (§4.1.7а). */
+export interface Nomination {
+  voterId: string;
+  /** До двух целей; пусто — игрок воздержался. */
+  targetIds: string[];
+}
+
+/** Оправдательные речи выставленных на голосование (по 30 с каждому). */
+export interface Defense {
+  /** Выставленные игроки: уникальные, живые, по возрастанию мест. */
+  candidates: string[];
+  /** Индекс текущего выступающего в `candidates`. */
+  speakerIndex: number;
+}
+
 export interface VoteState {
   ballotNo: 1 | 2;
   doubleExile: boolean;
   /** Тур голосования: 1 — обычное, 2 — переголосование. */
   roundNo: number;
-  /** null — голосуют все живые; массив — только лидеры переголосования. */
+  /** null — цели — все живые; массив — целью может быть только перечисленные (выставленные или лидеры). */
   candidates: string[] | null;
+  /** true — тур переголосования среди лидеров после равенства. */
+  isRevote: boolean;
   votes: Vote[];
   result: VoteResult | null;
+  /** Первый тур дал равенство и ждёт переголосования (речи кандидатов). */
   revote: boolean;
   closed: boolean;
+}
+
+/** Оправдательные речи кандидатов после первого равенства голосов (по 30 с каждому). */
+export interface VoteSpeech {
+  /** Игроки, набравшие максимум в первом туре, по возрастанию мест. */
+  candidates: string[];
+  /** Индекс текущего выступающего в `candidates`. */
+  speakerIndex: number;
+  /** Номер тура переголосования, которое начнётся после речей. */
+  roundNo: number;
+  /** Номер бюллетеня: 1 — обычный, 2 — второе голосование двойного изгнания. */
+  ballotNo: 1 | 2;
+  doubleExile: boolean;
 }
 
 /** Таймер речи одного игрока (§4.1.8, Д-Т1…Д-Т7). */
@@ -158,7 +221,15 @@ export interface GameState {
   deadlineAt: number | null;
   startedAt: number;
   night: NightState;
+  /** Выставления кандидатов в текущем дне; очищаются при входе в день и в голосование. */
+  nominations: Nomination[];
+  /** Оправдательные речи выставленных; null — фаза не идёт. */
+  defense: Defense | null;
   vote: VoteState | null;
+  /** Оправдательные речи кандидатов при равенстве; null — не идут. */
+  voteSpeech: VoteSpeech | null;
+  /** Идёт последнее слово изгнанного; null — не идёт. */
+  lastWord: LastWord | null;
   doubleExilePending: boolean;
   /** Идёт ли таймер речи; null — не запущен или остановлен. */
   dayTimer: DayTimer | null;
@@ -190,8 +261,13 @@ export type DomainEventType =
   | 'host_skip'
   | 'morning_result'
   | 'player_eliminated'
+  | 'nomination_cast'
+  | 'defense'
   | 'vote_accepted'
   | 'vote_result'
+  | 'vote_speech'
+  | 'last_word'
+  | 'player_speech'
   | 'double_exile_queued'
   | 'vote_closed_by_host'
   | 'vote_timeout'
@@ -227,6 +303,7 @@ export type Command =
   | { type: 'don_check'; actorId: string; targetSeat: number }
   | { type: 'sheriff_check'; actorId: string; targetSeat: number }
   | { type: 'doctor_heal'; actorId: string; targetSeat: number | null }
+  | { type: 'nominate'; actorId: string; targetSeats: number[] }
   | { type: 'cast_vote'; actorId: string; targetSeat: number | null; abstain?: boolean }
   | { type: 'host_vote_result'; votes: HostVoteInput[]; now?: number }
   | { type: 'close_vote'; now?: number }
@@ -234,6 +311,15 @@ export type Command =
   | { type: 'day_timer_start'; playerId: string | null; now: number }
   | { type: 'day_timer_stop' }
   | { type: 'day_timer_expire'; now: number }
+  | {
+      type: 'speech';
+      actorId: string;
+      kind: SpeechKind;
+      targetSeat: number | null;
+      text: string;
+      phraseIds: string[];
+      now?: number;
+    }
   | { type: 'finish'; winner?: 'city' | 'mafia' }
   | { type: 'abort' };
 

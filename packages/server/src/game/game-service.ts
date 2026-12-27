@@ -10,8 +10,10 @@ import {
   type GameState,
   type NightPhase,
   type Phase,
+  type SpeechKind,
   type VoteResult,
-} from '@mafia/core';import type { GameTimingSettings } from '../config.js';
+} from '@mafia/core';
+import type { GameTimingSettings } from '../config.js';
 import type { ActionRepository } from '../db/action-repo.js';
 import type { GameRepository, GameRow } from '../db/game-repo.js';
 import type { PhaseRepository } from '../db/phase-repo.js';
@@ -25,13 +27,19 @@ import type {
   HostActionEntry,
   HostActionsStatePayload,
   HostVoteBallot,
+  LastWordPayload,
+  MafiaHintPayload,
   MafiaTeamPayload,
   MorningResultPayload,
   NightResultPayload,
   PhaseChangedPayload,
   DayTimerPayload,
+  DefensePayload,
+  NominationsPayload,
+  SpeechPayload,
   VoteCastPayload,
   VoteResultPayload,
+  VoteSpeechPayload,
   VoteStatePayload,
 } from '../protocol.js';
 import {
@@ -46,6 +54,7 @@ type Timer = ReturnType<typeof setTimeout>;
 
 /** События смены фазы: транспорт рассылает их по адресатам. */
 export interface GamePhaseEvent {
+  roomId: string;
   code: string;
   payload: PhaseChangedPayload;
   /**
@@ -65,14 +74,31 @@ export interface GamePhaseEvent {
   nightResult: NightResultPayload | null;
   /** Прогресс голосования: полный — ведущему, счётчик — игрокам. */
   voteState: { host: VoteStatePayload; players: VoteStatePayload | null } | null;
+  /** Оправдательная речь кандидата при равенстве; null — речи не идут. */
+  voteSpeech: VoteSpeechPayload | null;
+  /** Выставления кандидатов дня и их итоговый список; null — не фаза дня/оправданий. */
+  nominations: NominationsPayload | null;
+  /** Оправдательная речь выставленного в дне; null — не идёт. */
+  defense: DefensePayload | null;
+  /** Последнее слово изгнанного; null — не идёт. */
+  lastWord: LastWordPayload | null;
   /** Таймер речи для ведущего; null — таймер не показывается. */
   dayTimer: DayTimerPayload | null;
+}
+
+/** Снимок партии для серверного движка ботов. */
+export interface BotContext {
+  code: string;
+  state: GameState;
+  /** Принятые, но ещё не применённые ночные выборы: actorId → targetSeat. */
+  pending: Map<string, number | null>;
 }
 
 export type PhaseListener = (event: GamePhaseEvent) => void;
 
 /** Обратная связь по отправленному действию (§4.4.2). */
 export interface NightActionEvent {
+  roomId: string;
   code: string;
   hostActions: HostActionsStatePayload;
   accepted: { playerId: string; payload: ActionAcceptedPayload } | null;
@@ -171,6 +197,12 @@ export class GameService {
             this.advance(roomId, code, 'auto');
           }
         } else if (
+          state.phase === 'defense' ||
+          state.phase === 'vote_speech' ||
+          state.phase === 'last_word'
+        ) {
+          this.advance(roomId, code, 'auto');
+        } else if (
           state.phase === 'vote' &&
           state.settings.votingMode === 'app' &&
           state.vote !== null &&
@@ -216,6 +248,10 @@ export class GameService {
       this.closePhase(roomId, code, 'host');
     } else if (
       state.phase === 'dealing' ||
+      state.phase === 'greeting' ||
+      state.phase === 'defense' ||
+      state.phase === 'vote_speech' ||
+      state.phase === 'last_word' ||
       isNightPhase(state.phase) ||
       state.phase === 'morning' ||
       state.phase === 'day'
@@ -297,6 +333,7 @@ export class GameService {
         : null;
     for (const listener of this.actionListeners) {
       listener({
+        roomId,
         code,
         hostActions,
         accepted: { playerId: actor.id, payload: accepted },
@@ -478,6 +515,324 @@ export class GameService {
     return this.voteResultPayload(applied.state, result);
   }
 
+  /**
+   * Выставление кандидатов в дне (`day:nominate`): до двух живых других игроков,
+   * повторная отправка заменяет выбор, пустой список — «воздержался».
+   */
+  nominate(
+    roomId: string,
+    code: string,
+    playerId: string,
+    targetSeats: number[],
+  ): NominationsPayload {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
+    }
+    const state = this.stateFor(game);
+    if (state.phase !== 'day') {
+      throw new ServerError('E_NOT_YOUR_TURN', 'Выставлять кандидатов можно только днём');
+    }
+    const now = this.now();
+    const command: Command = { type: 'nominate', actorId: playerId, targetSeats };
+    const applied = applyCommand(state, command);
+    if (applied.error) {
+      throw new ServerError(applied.error.code, applied.error.message);
+    }
+    this.applyTransition(roomId, code, state, command, now, applied, undefined, false);
+    const payload = this.nominationsPayloadForState(applied.state, playerId);
+    if (!payload) {
+      throw new ServerError('E_STATE_INVALID', 'Выставления недоступны в этой фазе');
+    }
+    return payload;
+  }
+
+  /** Выставления дня для реконнекта: ведущему без личного выбора, игроку — с `you`. */
+  nominationsFor(roomId: string, playerId: string | null): NominationsPayload | null {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return null;
+    }
+    return this.nominationsPayloadForState(this.stateFor(game), playerId);
+  }
+
+  /** Оправдательная речь выставленного для реконнекта: кто говорит и до какого времени. */
+  defenseFor(roomId: string): DefensePayload | null {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return null;
+    }
+    return this.defensePayload(this.stateFor(game));
+  }
+
+  private nominationsPayloadForState(
+    state: GameState,
+    playerId: string | null,
+  ): NominationsPayload | null {
+    if (state.phase !== 'day') {
+      return null;
+    }
+    const seatOf = (playerIdValue: string): number | null =>
+      state.players.find((player) => player.id === playerIdValue)?.seat ?? null;
+    const candidateIds = new Set<string>();
+    for (const nomination of state.nominations) {
+      for (const targetId of nomination.targetIds) {
+        const target = state.players.find((player) => player.id === targetId);
+        if (target?.alive) {
+          candidateIds.add(target.id);
+        }
+      }
+    }
+    const candidates = [...candidateIds]
+      .map((id) => seatOf(id))
+      .filter((seat): seat is number => seat !== null)
+      .sort((left, right) => left - right);
+    const nominations = state.nominations
+      .map((nomination) => ({
+        voterSeat: seatOf(nomination.voterId) ?? 0,
+        targetSeats: nomination.targetIds
+          .map((id) => seatOf(id))
+          .filter((seat): seat is number => seat !== null)
+          .sort((left, right) => left - right),
+      }))
+      .filter((item) => item.voterSeat > 0)
+      .sort((left, right) => left.voterSeat - right.voterSeat);
+    const aliveSeats = state.players
+      .filter((player) => player.alive)
+      .map((player) => player.seat)
+      .sort((left, right) => left - right);
+    const base: NominationsPayload = { candidates, aliveSeats, nominations };
+    if (playerId === null) {
+      return base;
+    }
+    const own = state.nominations.find((nomination) => nomination.voterId === playerId);
+    const nickBySeat =
+      state.settings.playMode === 'remote'
+        ? Object.fromEntries(
+            state.players
+              .filter((player) => player.alive)
+              .map((player) => [String(player.seat), player.nick]),
+          )
+        : null;
+    return {
+      ...base,
+      you: own
+        ? own.targetIds
+            .map((id) => seatOf(id))
+            .filter((seat): seat is number => seat !== null)
+            .sort((left, right) => left - right)
+        : null,
+      nickBySeat,
+    };
+  }
+
+  private defensePayload(state: GameState): DefensePayload | null {
+    if (state.phase !== 'defense' || !state.defense) {
+      return null;
+    }
+    const defense = state.defense;
+    const seatOf = (playerIdValue: string): number | null =>
+      state.players.find((player) => player.id === playerIdValue)?.seat ?? null;
+    const candidates = defense.candidates
+      .map((id) => seatOf(id))
+      .filter((seat): seat is number => seat !== null)
+      .sort((left, right) => left - right);
+    const speakerSeat = seatOf(defense.candidates[defense.speakerIndex] ?? '');
+    const nickBySeat =
+      state.settings.playMode === 'remote'
+        ? Object.fromEntries(
+            defense.candidates.flatMap((playerIdValue) => {
+              const player = state.players.find((item) => item.id === playerIdValue);
+              return player ? [[String(player.seat), player.nick]] : [];
+            }),
+          )
+        : null;
+    return {
+      candidates,
+      speakerSeat,
+      speakerIndex: defense.speakerIndex,
+      total: defense.candidates.length,
+      deadlineAt: state.deadlineAt,
+      durationSec: Math.round(this.durationFor('defense') / 1000),
+      nickBySeat,
+    };
+  }
+
+  /** Принудительное завершение партии ведущим (`host:abort`, К-33). */
+  abort(roomId: string, code: string): void {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
+    }
+    const state = this.stateFor(game);
+    const now = this.now();
+    const command: Command = { type: 'abort' };
+    const result = applyCommand(state, command);
+    if (result.error) {
+      throw new ServerError(result.error.code, result.error.message);
+    }
+    this.applyTransition(roomId, code, state, command, now, result);
+  }
+
+  /** Реплика бота: пишется в журнал и рассылается лентой (§4.11.3). */
+  speak(
+    roomId: string,
+    code: string,
+    actorId: string,
+    kind: SpeechKind,
+    targetSeat: number | null,
+    text: string,
+    phraseIds: string[],
+  ): void {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
+    }
+    const state = this.stateFor(game);
+    const now = this.now();
+    const command: Command = {
+      type: 'speech',
+      actorId,
+      kind,
+      targetSeat,
+      text,
+      phraseIds,
+      now,
+    };
+    const result = applyCommand(state, command);
+    if (result.error) {
+      throw new ServerError(result.error.code, result.error.message);
+    }
+    this.applyTransition(roomId, code, state, command, now, result, undefined, false);
+  }
+
+  /** Состояние и принятые ночные выборы для движка ботов. */
+  botContext(roomId: string): BotContext | null {
+    const game = this.options.gameRepo.findRunning(roomId);
+    const code = this.codes.get(roomId);
+    if (!game || !code) {
+      return null;
+    }
+    const state = this.stateFor(game);
+    const pending = new Map<string, number | null>();
+    if (isNightActionPhase(state.phase)) {
+      for (const [actorId, action] of this.pendingFor(state.gameId)) {
+        pending.set(actorId, action.targetSeat);
+      }
+    }
+    return { code, state, pending };
+  }
+
+  /** Подсказка мафии: последний найденный доном шериф, пока он жив (Б-12). */
+  mafiaHint(roomId: string): MafiaHintPayload | null {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return null;
+    }
+    const state = this.stateFor(game);
+    const event = [...state.log]
+      .reverse()
+      .find(
+        (item) =>
+          item.type === 'don_check' &&
+          item.payload.answer === 'sheriff' &&
+          typeof item.payload.targetSeat === 'number',
+      );
+    if (!event) {
+      return null;
+    }
+    const target = state.players.find((player) => player.seat === event.payload.targetSeat);
+    if (!target || !target.alive || target.role !== 'sheriff') {
+      return null;
+    }
+    return {
+      targetSeat: target.seat,
+      text: `Дон считает: игрок ${target.seat} — шериф. Его нужно убить.`,
+    };
+  }
+
+  /** Лента реплик ботов текущей партии для реконнекта (Л-3). */
+  speechesFor(roomId: string): SpeechPayload[] {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return [];
+    }
+    const state = this.stateFor(game);
+    return state.log
+      .filter((event) => event.type === 'player_speech')
+      .slice(-20)
+      .map((event) => toSpeechPayload(event.payload));
+  }
+
+  /** Последнее слово для реконнекта (П-24). */
+  lastWordFor(roomId: string): LastWordPayload | null {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return null;
+    }
+    return this.lastWordPayload(this.stateFor(game));
+  }
+
+  /** Оправдательная речь для реконнекта: кто из кандидатов говорит и до какого времени. */
+  voteSpeechFor(roomId: string): VoteSpeechPayload | null {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return null;
+    }
+    return this.voteSpeechPayload(this.stateFor(game));
+  }
+
+  private lastWordPayload(state: GameState): LastWordPayload | null {
+    if (state.phase !== 'last_word' || !state.lastWord) {
+      return null;
+    }
+    const speaker = state.players.find((player) => player.id === state.lastWord!.playerId);
+    if (!speaker) {
+      return null;
+    }
+    return {
+      seat: speaker.seat,
+      nick: speaker.nick,
+      deadlineAt: state.deadlineAt,
+      durationSec: Math.round(this.durationFor('last_word') / 1000),
+    };
+  }
+
+  private voteSpeechPayload(state: GameState): VoteSpeechPayload | null {
+    if (state.phase !== 'vote_speech' || !state.voteSpeech) {
+      return null;
+    }
+    const speech = state.voteSpeech;
+    const seatOf = (playerId: string): number | null =>
+      state.players.find((player) => player.id === playerId)?.seat ?? null;
+    const candidates = speech.candidates
+      .flatMap((playerId) => {
+        const seat = seatOf(playerId);
+        return seat === null ? [] : [seat];
+      })
+      .sort((left, right) => left - right);
+    const speakerSeat = seatOf(speech.candidates[speech.speakerIndex] ?? '');
+    const nickBySeat =
+      state.settings.playMode === 'remote'
+        ? Object.fromEntries(
+            speech.candidates.flatMap((playerId) => {
+              const player = state.players.find((item) => item.id === playerId);
+              return player ? [[String(player.seat), player.nick]] : [];
+            }),
+          )
+        : null;
+    return {
+      roundNo: speech.roundNo,
+      candidates,
+      speakerSeat,
+      speakerIndex: speech.speakerIndex,
+      total: speech.candidates.length,
+      deadlineAt: state.deadlineAt,
+      durationSec: Math.round(this.durationFor('vote_speech') / 1000),
+      nickBySeat,
+    };
+  }
+
   /** Состояние голосования для реконнекта: ведущему полный, игроку счётчик. */
   voteStateFor(roomId: string, forHost: boolean, playerId: string | null = null): VoteStatePayload | null {
     const game = this.options.gameRepo.findRunning(roomId);
@@ -602,7 +957,11 @@ export class GameService {
       return null;
     }
     const state = this.stateFor(game);
-    if (state.phase !== 'vote' || !state.vote || !state.vote.closed) {
+    if (
+      (state.phase !== 'vote' && state.phase !== 'last_word') ||
+      !state.vote ||
+      !state.vote.closed
+    ) {
       return null;
     }
     if (!state.vote.result) {
@@ -854,9 +1213,16 @@ export class GameService {
     const publicEvents = events.filter(
       (event) => event.visibility === 'all' && event.type !== 'phase_changed',
     );
+    // Смена фазы с тем же phaseId (передача слова следующему кандидату)
+    // не рассылает phase:changed: клиенты получают `vote:speech` с новым дедлайном.
+    const phaseAnnounced =
+      announce &&
+      (previous.phaseId !== next.phaseId ||
+        events.some((item) => item.type === 'phase_changed'));
     const event: GamePhaseEvent = {
+      roomId,
       code,
-      announce,
+      announce: phaseAnnounced,
       payload: this.payloadFor(next),
       mafiaTeam: buildMafiaTeam(next),
       publicEvents,
@@ -864,6 +1230,10 @@ export class GameService {
       hostActions: this.hostActionsFor(next),
       nightResult: next.phase === 'night_resolve' ? this.buildNightResult(next) : null,
       voteState: this.votePayloads(next),
+      voteSpeech: this.voteSpeechPayload(next),
+      nominations: this.nominationsPayloadForState(next, null),
+      defense: this.defensePayload(next),
+      lastWord: this.lastWordPayload(next),
       dayTimer: this.dayTimerPayload(next),
     };
     for (const listener of this.listeners) {
@@ -886,6 +1256,12 @@ export class GameService {
     let desired: number | null;
     if (isNightPhase(state.phase)) {
       desired = now + this.durationFor(state.phase);
+    } else if (state.phase === 'defense') {
+      desired = state.deadlineAt === null ? null : now + this.durationFor('defense');
+    } else if (state.phase === 'vote_speech') {
+      desired = state.deadlineAt === null ? null : now + this.durationFor('vote_speech');
+    } else if (state.phase === 'last_word') {
+      desired = now + this.durationFor('last_word');
     } else if (state.phase === 'vote' && state.vote) {
       if (state.vote.closed) {
         desired = null;
@@ -928,7 +1304,15 @@ export class GameService {
       state.settings.votingMode === 'app' &&
       state.vote !== null &&
       !state.vote.closed;
-    if (state.deadlineAt === null || (!isNightPhase(state.phase) && !voteOpen)) {
+    const speechOpen =
+      (state.phase === 'defense' ||
+        state.phase === 'vote_speech' ||
+        state.phase === 'last_word') &&
+      state.deadlineAt !== null;
+    if (
+      state.deadlineAt === null ||
+      (!isNightPhase(state.phase) && !voteOpen && !speechOpen)
+    ) {
       return;
     }
     const delay = Math.max(0, state.deadlineAt - this.now());
@@ -938,6 +1322,12 @@ export class GameService {
       try {
         if (state.phase === 'vote') {
           this.timeoutVote(roomId, code);
+        } else if (
+          state.phase === 'defense' ||
+          state.phase === 'vote_speech' ||
+          state.phase === 'last_word'
+        ) {
+          this.advance(roomId, code, 'auto');
         } else if (timeoutMode) {
           this.closePhase(roomId, code, 'timeout');
         } else {
@@ -1099,6 +1489,9 @@ export class GameService {
 
   private nextNightPhase(state: GameState): Phase | null {
     if (state.phase === 'dealing') {
+      return 'greeting';
+    }
+    if (state.phase === 'greeting') {
       return 'night_intro';
     }
     const sequence = nightSequence(state);
@@ -1113,11 +1506,33 @@ export class GameService {
   private nextPhase(state: GameState): Phase | null {
     switch (state.phase) {
       case 'dealing':
+        return 'greeting';
+      case 'greeting':
         return 'night_intro';
       case 'morning':
         return 'day';
       case 'day':
-        return 'vote';
+        return state.nominations.some((nomination) => nomination.targetIds.length > 0)
+          ? 'defense'
+          : 'vote';
+      case 'defense': {
+        const defense = state.defense;
+        return defense !== null && defense.speakerIndex + 1 < defense.candidates.length
+          ? 'defense'
+          : 'vote';
+      }
+      case 'vote_speech': {
+        const speech = state.voteSpeech;
+        return speech !== null && speech.speakerIndex + 1 < speech.candidates.length
+          ? 'vote_speech'
+          : 'vote';
+      }
+      case 'last_word': {
+        const lastWord = state.lastWord;
+        return lastWord !== null && lastWord.doubleExile && lastWord.ballotNo === 1
+          ? 'vote'
+          : 'night_intro';
+      }
       case 'vote':
         return 'night_intro';
       case 'finished':
@@ -1135,6 +1550,15 @@ export class GameService {
 
   /** Дедлайн следующей фазы; у дня и голосования ведущего таймаута нет. */
   private nextDeadline(state: GameState, phase: Phase, now: number): number | null {
+    if (phase === 'defense') {
+      return now + this.durationFor('defense');
+    }
+    if (phase === 'vote_speech') {
+      return now + this.durationFor('vote_speech');
+    }
+    if (phase === 'last_word') {
+      return now + this.durationFor('last_word');
+    }
     if (phase === 'vote' && state.settings.votingMode === 'host') {
       return null;
     }
@@ -1171,6 +1595,12 @@ export class GameService {
         return this.options.timing.nightResolveMs;
       case 'vote':
         return this.options.timing.voteMs;
+      case 'defense':
+        return this.options.timing.defenseMs ?? DEFAULT_DURATIONS_MS.defense;
+      case 'vote_speech':
+        return this.options.timing.voteSpeechMs ?? DEFAULT_DURATIONS_MS.vote_speech;
+      case 'last_word':
+        return this.options.timing.lastWordMs ?? DEFAULT_DURATIONS_MS.last_word;
       default:
         return DEFAULT_DURATIONS_MS[phase];
     }
@@ -1223,6 +1653,7 @@ export class GameService {
       doubleExile: vote.doubleExile,
       roundNo: vote.roundNo,
       candidates: candidateSeats,
+      revote: vote.isRevote,
       seats: aliveSeats,
       voterSeats,
       total: voterSeats.length,
@@ -1263,6 +1694,7 @@ export class GameService {
       tallies: result.tallies.map((row) => ({ seat: row.seat, count: row.count })),
       tie: result.tie,
       revote: result.revote,
+      lastWord: state.lastWord !== null,
     };
   }
 
@@ -1433,6 +1865,21 @@ function commandFor(
     case 'doctor_heal':
       return { type: 'doctor_heal', actorId, targetSeat };
   }
+}
+
+/** Payload события `player_speech` → `speech` протокола. */
+export function toSpeechPayload(payload: Record<string, unknown>): SpeechPayload {
+  return {
+    seat: typeof payload.seat === 'number' ? payload.seat : 0,
+    nick: typeof payload.nick === 'string' ? payload.nick : '',
+    kind: (typeof payload.kind === 'string' ? payload.kind : 'lie_civilian') as SpeechKind,
+    targetSeat: typeof payload.targetSeat === 'number' ? payload.targetSeat : null,
+    text: typeof payload.text === 'string' ? payload.text : '',
+    phraseIds: Array.isArray(payload.phraseIds)
+      ? payload.phraseIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    at: typeof payload.at === 'number' ? payload.at : 0,
+  };
 }
 
 function readAnswer(value: unknown): CheckAnswer | null {

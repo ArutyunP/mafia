@@ -6,10 +6,18 @@ import type { DomainEvent, GameState, NightPhase, NightResult, Phase } from './t
 export const DEFAULT_DURATIONS_MS: Record<Phase, number> = {
   lobby: 0,
   dealing: 3000,
+  /** Знакомство игроков после раздачи карт; длительность задаёт ведущий. */
+  greeting: 0,
   night: 0,
   morning: 0,
   day: 0,
+  /** Оправдательная речь выставленного кандидата (по 30 с каждому). */
+  defense: 30000,
   vote: 45000,
+  /** Оправдательная речь одного кандидата при равенстве голосов. */
+  vote_speech: 30000,
+  /** Последнее слово изгнанного голосованием. */
+  last_word: 30000,
   finished: 0,
   night_intro: 8000,
   mafia_meet: 20000,

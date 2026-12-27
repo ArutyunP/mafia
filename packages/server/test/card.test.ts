@@ -231,7 +231,8 @@ describe('приватность ролей и «свои» (шаг 3)', () => {
       (payload) => payload.teammates.length >= 2,
     );
 
-    await unwrap(hostNext(lobby.host)); // dealing -> night_intro
+    await unwrap(hostNext(lobby.host)); // dealing -> greeting
+    await unwrap(hostNext(lobby.host)); // greeting -> night_intro
     await delay(50);
     expect(civilianEvents.filter((event) => event.event === 'mafia:team')).toHaveLength(0);
 

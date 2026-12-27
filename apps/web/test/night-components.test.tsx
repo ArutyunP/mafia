@@ -6,8 +6,10 @@ import type {
   HostActionsStatePayload,
   MorningResultPayload,
   PhaseChangedPayload,
+  VoteSpeechPayload,
 } from '../src/api/protocol';
 import { CheckAnswerBanner } from '../src/components/CheckAnswerBanner';
+import { GreetingPanel } from '../src/components/GreetingPanel';
 import { HostGamePanel } from '../src/components/HostGamePanel';
 import { NightActionPanel } from '../src/components/NightActionPanel';
 import { CitySleepPanel, MorningPanel } from '../src/components/NightPanels';
@@ -152,6 +154,15 @@ describe('экраны ожидания и утра', () => {
     expect(screen.queryByText(/шериф/i)).toBeNull();
   });
 
+  it('знакомство показывает игроков по порядку и предлагает начать первую ночь', () => {
+    render(
+      <GreetingPanel seat={3} nick="Вера" />,
+    );
+    expect(screen.getByText('Давайте познакомимся')).toBeTruthy();
+    expect(screen.getByText(/№3, Вера/)).toBeTruthy();
+    expect(screen.getByText(/пару слов о себе/)).toBeTruthy();
+  });
+
   it('утро сообщает о погибшем игроке', () => {
     render(
       <MorningPanel
@@ -213,6 +224,8 @@ function renderHost(
     phase?: PhaseChangedPayload | null;
     actions?: HostActionsStatePayload | null;
     morning?: MorningResultPayload | null;
+    seatNicks?: Record<number, string>;
+    voteSpeech?: VoteSpeechPayload | null;
   } = {},
 ) {
   const onNext = vi.fn();
@@ -227,9 +240,10 @@ function renderHost(
       morning={overrides.morning ?? null}
       voteState={null}
       voteResult={null}
+      voteSpeech={overrides.voteSpeech ?? null}
       dayTimer={null}
       dayTimerSec={0}
-      seatNicks={{}}
+      seatNicks={overrides.seatNicks ?? {}}
       timerBusy={false}
       advancing={false}
       cardBusy={false}
@@ -257,9 +271,23 @@ describe('пульт ведущего: ночь', () => {
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 
-  it('раздача предлагает начать ночь', () => {
+  it('раздача предлагает перейти к знакомству', () => {
     renderHost({ phase: phase({ phase: 'dealing', phaseId: 'game:0:dealing' }), actions: null });
-    expect(screen.getByRole('button', { name: 'Начать ночь' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Начать знакомство' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Начать ночь' })).toBeNull();
+  });
+
+  it('знакомство показывает места с никами и ведёт к первой ночи', () => {
+    const { onNext } = renderHost({
+      phase: phase({ phase: 'greeting', phaseId: 'game:0:greeting', deadlineAt: null }),
+      actions: null,
+      seatNicks: { 2: 'Борис', 1: 'Аня' },
+    });
+    expect(screen.getByText('Знакомство')).toBeTruthy();
+    expect(screen.getByText('Аня')).toBeTruthy();
+    expect(screen.getByText('Борис')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Начать первую ночь' }));
+    expect(onNext).toHaveBeenCalledTimes(1);
   });
 
   it('утро показывает итог и ведёт к дню', () => {
@@ -270,6 +298,57 @@ describe('пульт ведущего: ночь', () => {
     });
     expect(screen.getByText(/погиб игрок №3/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Перейти к дню' }));
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('пульт ведущего: оправдательные речи', () => {
+  const speechPhase = phase({
+    phase: 'vote_speech',
+    phaseId: 'game:1:vote_speech',
+    deadlineAt: Date.now() + 30_000,
+    durationMs: 30_000,
+  });
+
+  it('показывает говорящего кандидата и передаёт слово следующему', () => {
+    const { onNext } = renderHost({
+      phase: speechPhase,
+      actions: null,
+      seatNicks: { 1: 'Аня', 4: 'Борис' },
+      voteSpeech: {
+        roundNo: 2,
+        candidates: [1, 4],
+        speakerSeat: 1,
+        speakerIndex: 0,
+        total: 2,
+        deadlineAt: Date.now() + 30_000,
+        durationSec: 30,
+        nickBySeat: null,
+      },
+    });
+    expect(screen.getByRole('heading', { name: 'Оправдательные речи' })).toBeTruthy();
+    expect(screen.getByText(/Говорит игрок №1 — Аня/)).toBeTruthy();
+    expect(screen.getByText(/Кандидат 1 из 2/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Следующий выступающий' }));
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('после последнего кандидата предлагает начать переголосование', () => {
+    const { onNext } = renderHost({
+      phase: speechPhase,
+      actions: null,
+      voteSpeech: {
+        roundNo: 2,
+        candidates: [1, 4],
+        speakerSeat: 4,
+        speakerIndex: 1,
+        total: 2,
+        deadlineAt: Date.now() + 30_000,
+        durationSec: 30,
+        nickBySeat: null,
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Начать переголосование' }));
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 });

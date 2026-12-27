@@ -5,6 +5,7 @@ import {
   closeClients,
   collectEvents,
   expectError,
+  hostNext,
   setComposition,
   setupLobby,
   startGame,
@@ -114,6 +115,19 @@ describe('старт партии', () => {
       expect(serialized).not.toContain('roleName');
     }
     expect(otherRoles).toHaveLength(7);
+  });
+
+  it('после раздачи карт ведёт в знакомство, а затем в первую ночь', async () => {
+    const lobby = await setupLobby(server, 8);
+    sockets.push(...lobby.sockets);
+    await unwrap(startGame(lobby.host));
+
+    const greeting = await unwrap(hostNext(lobby.host));
+    expect(greeting).toMatchObject({ phase: 'greeting', roundNo: 0, deadlineAt: null });
+
+    const night = await unwrap(hostNext(lobby.host));
+    expect(night).toMatchObject({ phase: 'night_intro', roundNo: 1 });
+    expect(night.deadlineAt).not.toBeNull();
   });
 
   it('запрещает старт игроку без прав ведущего', async () => {

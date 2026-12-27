@@ -7,6 +7,7 @@ export interface PlayerRow {
   seat: number;
   token_hash: string;
   is_host: number;
+  is_bot: number;
   joined_at: number;
   left_at: number | null;
 }
@@ -18,6 +19,7 @@ export interface CreatePlayerInput {
   seat: number;
   tokenHash: string;
   joinedAt: number;
+  isBot?: boolean;
 }
 
 export class PlayerRepository {
@@ -26,10 +28,18 @@ export class PlayerRepository {
   create(input: CreatePlayerInput): PlayerRow {
     this.db
       .prepare(
-        `INSERT INTO player (id, room_id, nick, seat, token_hash, is_host, joined_at, left_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, NULL)`,
+        `INSERT INTO player (id, room_id, nick, seat, token_hash, is_host, is_bot, joined_at, left_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL)`,
       )
-      .run(input.id, input.roomId, input.nick, input.seat, input.tokenHash, input.joinedAt);
+      .run(
+        input.id,
+        input.roomId,
+        input.nick,
+        input.seat,
+        input.tokenHash,
+        input.isBot === true ? 1 : 0,
+        input.joinedAt,
+      );
     return {
       id: input.id,
       room_id: input.roomId,
@@ -37,6 +47,7 @@ export class PlayerRepository {
       seat: input.seat,
       token_hash: input.tokenHash,
       is_host: 0,
+      is_bot: input.isBot === true ? 1 : 0,
       joined_at: input.joinedAt,
       left_at: null,
     };

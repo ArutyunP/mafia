@@ -24,6 +24,7 @@ import type {
   HostVoteBallot,
   JoinedPayload,
   LeavePayload,
+  NominationsPayload,
   PhaseChangedPayload,
   ResumePlayerPayload,
   RoomCreatedPayload,
@@ -69,6 +70,8 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     roomCreateEnabled: true,
     disableBackgroundJobs: true,
     limits: testLimits(),
+    // По умолчанию в тестах ссылка относительная; LAN-адрес проверяется отдельным тестом.
+    lanAddress: null,
     ...options,
   });
   const port = await handle.listen(0);
@@ -285,7 +288,7 @@ export function resumePlayer(client: TestClient): Promise<AckResult<ResumePlayer
 
 export function resumeHost(
   client: TestClient,
-): Promise<AckResult<{ state: RoomStatePayload }>> {
+): Promise<AckResult<{ state: RoomStatePayload; joinUrl: string }>> {
   return client.timeout(5000).emitWithAck('host:resume');
 }
 
@@ -316,6 +319,14 @@ export function closeVote(
   roundNo: number,
 ): Promise<AckResult<VoteResultPayload>> {
   return client.timeout(5000).emitWithAck('vote:close', { roundNo });
+}
+
+/** Выставление кандидатов в дне (`day:nominate`). */
+export function dayNominate(
+  client: TestClient,
+  targetSeats: readonly number[],
+): Promise<AckResult<NominationsPayload>> {
+  return client.timeout(5000).emitWithAck('day:nominate', { targetSeats: [...targetSeats] });
 }
 
 export function submitNightAction(
@@ -366,6 +377,8 @@ export async function setupLobby(
 }> {
   const host = await connectClient(server.url);
   const created = await unwrap(createRoom(host));
+  // Тесты шагов 2–5 написаны под голосование с пульта ведущего; app-сценарии выставляют режим явно.
+  await unwrap(setSettings(host, { votingMode: 'host' }));
   const players: Array<{ client: TestClient; token: string; playerId: string; seat: number }> = [];
 
   for (let index = 1; index <= playerCount; index += 1) {

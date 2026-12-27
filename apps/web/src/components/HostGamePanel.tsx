@@ -1,19 +1,25 @@
 import type {
   CardViewsPayload,
   DayTimerPayload,
+  DefensePayload,
   ErrorPayload,
   HostActionsStatePayload,
   HostVoteBallot,
+  LastWordPayload,
   MorningResultPayload,
   NightResultPayload,
+  NominationsPayload,
   Phase,
   PhaseChangedPayload,
   Role,
+  SpeechPayload,
   VoteResultPayload,
+  VoteSpeechPayload,
   VoteStatePayload,
   VotingMode,
 } from '../api/protocol';
 import { ErrorBanner } from './Banners';
+import { SpeechFeed } from './SpeechFeed';
 import { HostVotePanel } from './HostVotePanel';
 import { HostDayTimerPanel } from './HostDayTimerPanel';
 import { checkAnswerLabel, phaseLabel, ROLE_NAMES } from '../lib/phases';
@@ -32,10 +38,19 @@ interface HostGamePanelProps {
   morning: MorningResultPayload | null;
   voteState: VoteStatePayload | null;
   voteResult: VoteResultPayload | null;
+  voteSpeech: VoteSpeechPayload | null;
+  nominations?: NominationsPayload | null;
+  defense?: DefensePayload | null;
+  lastWord?: LastWordPayload | null;
+  speeches?: SpeechPayload[];
   dayTimer: DayTimerPayload | null;
   dayTimerSec: number;
   seatNicks: Record<number, string>;
   timerBusy: boolean;
+  abortBusy?: boolean;
+  newRoomBusy?: boolean;
+  onAbort?: () => void;
+  onNewRoom?: () => void;
   advancing: boolean;
   cardBusy: boolean;
   voteBusy: boolean;
@@ -54,6 +69,7 @@ const ACTION_PHASES: Phase[] = ['mafia_shot', 'don_check', 'sheriff_check', 'doc
 
 const HOST_TITLES: Partial<Record<Phase, string>> = {
   dealing: 'Роли разосланы',
+  greeting: 'Знакомство',
   night_intro: 'Город засыпает',
   mafia_meet: 'Просыпается мафия — знакомство',
   mafia_shot: 'Просыпается мафия — выстрел',
@@ -63,7 +79,10 @@ const HOST_TITLES: Partial<Record<Phase, string>> = {
   night_resolve: 'Ночь заканчивается',
   morning: 'Утро',
   day: 'День',
+  defense: 'Оправдания выставленных',
   vote: 'Голосование',
+  vote_speech: 'Оправдательные речи',
+  last_word: 'Последнее слово',
   finished: 'Партия завершена',
 };
 
@@ -86,10 +105,19 @@ export function HostGamePanel({
   morning,
   voteState,
   voteResult,
+  voteSpeech,
+  nominations = null,
+  defense = null,
+  lastWord = null,
+  speeches = [],
   dayTimer,
   dayTimerSec,
   seatNicks,
   timerBusy,
+  abortBusy = false,
+  newRoomBusy = false,
+  onAbort,
+  onNewRoom,
   advancing,
   cardBusy,
   voteBusy,
@@ -104,7 +132,16 @@ export function HostGamePanel({
   onDeny,
 }: HostGamePanelProps) {
   const [phraseId, setPhraseId] = useState('P12');
-  const remaining = useCountdown(phase?.deadlineAt ?? null);
+  const [confirmingAbort, setConfirmingAbort] = useState(false);
+  const deadlineAt =
+    phase?.phase === 'defense' && defense !== null
+      ? defense.deadlineAt
+      : phase?.phase === 'vote_speech' && voteSpeech !== null
+        ? voteSpeech.deadlineAt
+        : phase?.phase === 'last_word' && lastWord !== null
+          ? lastWord.deadlineAt
+          : (phase?.deadlineAt ?? null);
+  const remaining = useCountdown(deadlineAt);
   const pending = cardViews?.views.filter((entry) => entry.pendingRequest) ?? [];
   const isActionPhase = phase !== null && ACTION_PHASES.includes(phase.phase);
   const showActions =
@@ -116,12 +153,16 @@ export function HostGamePanel({
   const canAdvance =
     phase !== null &&
     (phase.phase === 'dealing' ||
+      phase.phase === 'greeting' ||
       phase.phase === 'night_intro' ||
       phase.phase === 'mafia_meet' ||
       isActionPhase ||
       phase.phase === 'night_resolve' ||
       phase.phase === 'morning' ||
       phase.phase === 'day' ||
+      phase.phase === 'defense' ||
+      phase.phase === 'vote_speech' ||
+      phase.phase === 'last_word' ||
       voteReady);
 
   return (
@@ -133,7 +174,7 @@ export function HostGamePanel({
         <h1 id="host-game-title">Пульт ведущего</h1>
         <p className="phase-line">
           <span className="phase-name">{title}</span>
-          {phase && phase.deadlineAt !== null && (
+          {phase && deadlineAt !== null && (
             <span className="phase-timer" role="timer">
               {remaining} с
             </span>
@@ -141,7 +182,29 @@ export function HostGamePanel({
         </p>
 
         {phase?.phase === 'dealing' && (
-          <p className="hint">Роли у игроков. Начните ночь, когда все готовы.</p>
+          <p className="hint">Роли у игроков. Когда все посмотрели карты, начните знакомство.</p>
+        )}
+
+        {phase?.phase === 'greeting' && (
+          <div className="host-greeting" aria-live="polite">
+            <p className="hint">
+              Игроки представляются по порядку мест: называют номер, имя и пару слов о себе.
+              Когда все представятся, начните первую ночь.
+            </p>
+            {Object.keys(seatNicks).length > 0 && (
+              <ul className="views-list host-greeting-list">
+                {Object.entries(seatNicks)
+                  .map(([seat, nick]) => ({ seat: Number(seat), nick }))
+                  .sort((left, right) => left.seat - right.seat)
+                  .map((entry) => (
+                    <li key={entry.seat} className="views-row">
+                      <span className="views-seat">№{entry.seat}</span>
+                      <span className="views-nick">{entry.nick}</span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </div>
         )}
 
         {phase?.phase === 'night_intro' && (
@@ -249,8 +312,32 @@ export function HostGamePanel({
           <div className="host-day" aria-live="polite">
             <h2>День</h2>
             <p className="hint">
-              Идёт обсуждение. Когда город готов голосовать, нажмите «Начать голосование».
+              Идёт обсуждение. Игроки выставляют кандидатов на голосование. Когда город готов,
+              нажмите «Начать оправдания» — выставленные скажут по 30 секунд, — или сразу
+              «Начать голосование», если никто никого не выставил.
             </p>
+            {nominations && nominations.candidates.length > 0 ? (
+              <>
+                <p>
+                  Выставлены: {nominations.candidates.map((seat) => `№${seat}`).join(', ')}.
+                </p>
+                <ul className="views-list">
+                  {nominations.nominations.map((item) => (
+                    <li key={item.voterSeat} className="views-row">
+                      <span className="views-seat">№{item.voterSeat}</span>
+                      <span className="views-nick">{seatNicks[item.voterSeat] ?? ''}</span>
+                      <span className="views-count">
+                        {item.targetSeats.length === 0
+                          ? 'воздержался'
+                          : `выставил ${item.targetSeats.map((seat) => `№${seat}`).join(', ')}`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="muted">Пока никто никого не выставил — голосование пройдёт по всем живым.</p>
+            )}
             <HostDayTimerPanel
               timer={dayTimer}
               dayTimerSec={dayTimerSec}
@@ -264,6 +351,117 @@ export function HostGamePanel({
             />
           </div>
         )}
+
+        {phase?.phase === 'defense' && (
+          <div className="host-vote-speech" aria-live="polite">
+            <h2>Оправдания выставленных</h2>
+            {defense ? (
+              <>
+                <p>
+                  {defense.speakerSeat === null
+                    ? 'Выступает выставленный'
+                    : `Говорит игрок №${defense.speakerSeat}${
+                        seatNicks[defense.speakerSeat]
+                          ? ` — ${seatNicks[defense.speakerSeat]}`
+                          : ''
+                      }`}
+                  . Выступающий {defense.speakerIndex + 1} из {defense.total}.
+                </p>
+                <p className="hint">
+                  У выставленного {defense.durationSec} с на оправдание. Когда время выйдет или вы
+                  нажмёте кнопку, слово перейдёт следующему, а после последнего начнётся
+                  голосование только по выставленным.
+                </p>
+                <ul className="views-list">
+                  {defense.candidates.map((seat, index) => (
+                    <li key={seat} className="views-row">
+                      <span className="views-seat">№{seat}</span>
+                      <span className="views-nick">{seatNicks[seat] ?? ''}</span>
+                      <span className="views-count">
+                        {index < defense.speakerIndex
+                          ? 'выступил'
+                          : index === defense.speakerIndex
+                            ? 'говорит'
+                            : 'ждёт'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="hint">Готовим оправдания…</p>
+            )}
+          </div>
+        )}
+
+        {phase?.phase === 'vote_speech' && (
+          <div className="host-vote-speech" aria-live="polite">
+            <h2>Оправдательные речи</h2>
+            {voteSpeech ? (
+              <>
+                <p>
+                  {voteSpeech.speakerSeat === null
+                    ? 'Выступает кандидат'
+                    : `Говорит игрок №${voteSpeech.speakerSeat}${
+                        seatNicks[voteSpeech.speakerSeat]
+                          ? ` — ${seatNicks[voteSpeech.speakerSeat]}`
+                          : ''
+                      }`}
+                  . Кандидат {voteSpeech.speakerIndex + 1} из {voteSpeech.total}.
+                </p>
+                <p className="hint">
+                  У кандидата {voteSpeech.durationSec} с на оправдательную речь. Когда время
+                  выйдет или вы нажмёте кнопку, слово перейдёт следующему, а после последнего
+                  начнётся переголосование.
+                </p>
+                <ul className="views-list">
+                  {voteSpeech.candidates.map((seat, index) => (
+                    <li key={seat} className="views-row">
+                      <span className="views-seat">№{seat}</span>
+                      <span className="views-nick">{seatNicks[seat] ?? ''}</span>
+                      <span className="views-count">
+                        {index < voteSpeech.speakerIndex
+                          ? 'выступил'
+                          : index === voteSpeech.speakerIndex
+                            ? 'говорит'
+                            : 'ждёт'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="hint">Готовим оправдательные речи…</p>
+            )}
+          </div>
+        )}
+
+        {phase?.phase === 'last_word' && (
+          <div className="host-last-word" aria-live="polite">
+            <h2>Последнее слово</h2>
+            {lastWord ? (
+              <>
+                <p>
+                  Говорит игрок №{lastWord.seat} — {lastWord.nick}. Осталось {remaining} с.
+                </p>
+                <p className="hint">
+                  У изгнанного есть {lastWord.durationSec} с на последнее слово. Когда время
+                  выйдет или вы нажмёте кнопку, партия продолжится.
+                </p>
+              </>
+            ) : (
+              <p className="hint">Готовим последнее слово…</p>
+            )}
+          </div>
+        )}
+
+        {phase &&
+          speeches.length > 0 &&
+          (phase.phase === 'day' ||
+            phase.phase === 'defense' ||
+            phase.phase === 'vote' ||
+            phase.phase === 'vote_speech' ||
+            phase.phase === 'last_word') && <SpeechFeed speeches={speeches} />}
 
         {phase?.phase === 'vote' && (
           <HostVotePanel
@@ -320,22 +518,85 @@ export function HostGamePanel({
             {advancing
               ? 'Переходим…'
               : phase?.phase === 'dealing'
-                ? 'Начать ночь'
-                : isActionPhase
+                ? 'Начать знакомство'
+                : phase?.phase === 'greeting'
+                  ? 'Начать первую ночь'
+                  : isActionPhase
                   ? 'Закрыть подфазу'
                   : phase?.phase === 'night_resolve'
                     ? 'Перейти к утру'
                     : phase?.phase === 'morning'
                       ? 'Перейти к дню'
                       : phase?.phase === 'day'
-                        ? 'Начать голосование'
-                        : phase?.phase === 'vote'
-                          ? voteState?.doubleExile && voteState.ballotNo === 1 ? 'Начать второе голосование' : 'Перейти к ночи'
-                          : 'Дальше'}
+                        ? nominations !== null && nominations.candidates.length > 0
+                          ? 'Начать оправдания'
+                          : 'Начать голосование'
+                        : phase?.phase === 'defense'
+                          ? defense !== null && defense.speakerIndex + 1 < defense.total
+                            ? 'Следующий выступающий'
+                            : 'Начать голосование'
+                          : phase?.phase === 'vote_speech'
+                          ? voteSpeech !== null &&
+                            voteSpeech.speakerIndex + 1 < voteSpeech.total
+                            ? 'Следующий выступающий'
+                            : 'Начать переголосование'
+                          : phase?.phase === 'last_word'
+                            ? 'Завершить последнее слово'
+                          : phase?.phase === 'vote'
+                            ? voteState?.doubleExile && voteState.ballotNo === 1 ? 'Начать второе голосование' : 'Перейти к ночи'
+                            : 'Дальше'}
           </button>
         )}
 
         {!phase && <p className="hint">Ждём данные о фазах партии…</p>}
+
+        {(onAbort || onNewRoom) && (
+          <div className="host-danger-zone">
+            {onNewRoom && (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={onNewRoom}
+                disabled={newRoomBusy}
+              >
+                {newRoomBusy ? 'Создаём…' : 'Создать новую комнату'}
+              </button>
+            )}
+            {onAbort &&
+              (confirmingAbort ? (
+                <>
+                  <button
+                    type="button"
+                    className="button button-danger"
+                    onClick={() => {
+                      setConfirmingAbort(false);
+                      onAbort();
+                    }}
+                    disabled={abortBusy}
+                  >
+                    {abortBusy ? 'Завершаем…' : 'Да, завершить игру'}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-quiet"
+                    onClick={() => setConfirmingAbort(false)}
+                    disabled={abortBusy}
+                  >
+                    Отмена
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-danger"
+                  onClick={() => setConfirmingAbort(true)}
+                  disabled={abortBusy}
+                >
+                  Завершить игру
+                </button>
+              ))}
+          </div>
+        )}
       </section>
 
       <section className="panel" aria-labelledby="host-views-title">

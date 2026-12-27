@@ -1,7 +1,7 @@
 {
-  "version": "1.254f8823",
-  "hash": "254f88232670bd470e652e50b41dc4b0c2a2c6398d7288ab7babea9ff2be7b11",
-  "generatedAt": "2026-12-14T05:43:00.246Z",
+  "version": "1.97448fda",
+  "hash": "97448fdaeb739b38e79e0ebd63d491eee631886c4dd4a3e2c293e77ec22ce87c",
+  "generatedAt": "2026-12-27T20:19:21.560Z",
   "engine": {
     "name": "silero",
     "model": "v4_ru",
@@ -194,6 +194,126 @@
       "durationMs": 2656,
       "bytes": 70335,
       "hash": "78846bfcb6bdc8ab7209ea4400d735c10c7769b3bd50b449f27178c4b0342098"
+    },
+    "P23": {
+      "text": "Давайте познакомимся. Каждый игрок представляет себя: называет свой номер, имя и немного рассказывает о себе. После знакомства наступает первая ночь.",
+      "file": "phrases/p23_greeting.m4a",
+      "ogg": "phrases/p23_greeting.ogg",
+      "durationMs": 7990,
+      "bytes": 213866,
+      "hash": "6dbbb6c151fdbfa83b19155ce1b75192b6af4b24c708cf0cc88c8f3c8fef5a47"
+    },
+    "P24": {
+      "text": "Повторное голосование. Голоса снова разделились. Значит, в следующем туре будем выгонять сразу двух игроков.",
+      "file": "phrases/p24_double_exile.m4a",
+      "ogg": "phrases/p24_double_exile.ogg",
+      "durationMs": 5983,
+      "bytes": 157068,
+      "hash": "bc9e59a50a337c093412c816412edbe5acd72e635989eaebf9a7658ecb3d0603"
+    },
+    "P25": {
+      "text": "Голоса разделились. Кандидаты, у вас есть по тридцать секунд на оправдательную речь. Затем состоится переголосование.",
+      "file": "phrases/p25_vote_speech.m4a",
+      "ogg": "phrases/p25_vote_speech.ogg",
+      "durationMs": 6071,
+      "bytes": 162786,
+      "hash": "5f3889d32f1ba5b5b9a776c94b37dfe59d498684c6e55e8dddc3eb782395add1"
+    },
+    "P26": {
+      "text": "Я шериф. Ночью я проверил игрока",
+      "file": "phrases/p26_sheriff_checked.m4a",
+      "ogg": "phrases/p26_sheriff_checked.ogg",
+      "durationMs": 2086,
+      "bytes": 56653,
+      "hash": "d4a7325dc582941af9a4add5225f1bfd9146da65ddeeffbd206ca28ba9d41adb"
+    },
+    "P27": {
+      "text": "Этот игрок — мафия.",
+      "file": "phrases/p27_is_mafia.m4a",
+      "ogg": "phrases/p27_is_mafia.ogg",
+      "durationMs": 1203,
+      "bytes": 32661,
+      "hash": "2b3d400b968be9e99d8038dc739d5d475aa63be9613549af0b9e4542b600263e"
+    },
+    "P28": {
+      "text": "Он мирный.",
+      "file": "phrases/p28_not_mafia.m4a",
+      "ogg": "phrases/p28_not_mafia.ogg",
+      "durationMs": 607,
+      "bytes": 17179,
+      "hash": "b19404224114ccc87aa86488afa00581068125ede994e6f4f7897a3d99f2383d"
+    },
+    "P29": {
+      "text": "Я шериф.",
+      "file": "phrases/p29_sheriff_reveal.m4a",
+      "ogg": "phrases/p29_sheriff_reveal.ogg",
+      "durationMs": 607,
+      "bytes": 16755,
+      "hash": "fb67efb3e53e37fe3fe46810797ae5866840664b5a6fabce42d567f3fdd3640e"
+    },
+    "P30": {
+      "text": "Я доктор.",
+      "file": "phrases/p30_doctor_reveal.m4a",
+      "ogg": "phrases/p30_doctor_reveal.ogg",
+      "durationMs": 583,
+      "bytes": 17176,
+      "hash": "cfe44a15aaf58bd39cae725aa9afc0e3d87f9ea7886e9d298f8e48d5421121da"
+    },
+    "P31": {
+      "text": "Я ошибся. Я доктор.",
+      "file": "phrases/p31_lie_doctor.m4a",
+      "ogg": "phrases/p31_lie_doctor.ogg",
+      "durationMs": 1493,
+      "bytes": 40283,
+      "hash": "caba3598184e84aee844d49a90ebac83697a22644a464463b866284dfe00d0c1"
+    },
+    "P32": {
+      "text": "Я ошибся. Я шериф.",
+      "file": "phrases/p32_lie_sheriff.m4a",
+      "ogg": "phrases/p32_lie_sheriff.ogg",
+      "durationMs": 1517,
+      "bytes": 40628,
+      "hash": "f40da392c7f183fcf3131de27af1a679624215a300ca10c759558deb68c55336"
+    },
+    "P33": {
+      "text": "Я ошибся. Я обычный мирный житель.",
+      "file": "phrases/p33_lie_civilian.m4a",
+      "ogg": "phrases/p33_lie_civilian.ogg",
+      "durationMs": 2252,
+      "bytes": 59399,
+      "hash": "93e00060464ed2c6f318edf9692e269d729882a9721a4188ec810b2a31fd7090"
+    },
+    "P34a": {
+      "text": "У игрока",
+      "file": "phrases/p34a_last_word_player.m4a",
+      "ogg": "phrases/p34a_last_word_player.ogg",
+      "durationMs": 563,
+      "bytes": 16625,
+      "hash": "418f5a3bcd2c91626e22f6778c2c164c6247b05d246a2ee5a35d1f1605661758"
+    },
+    "P34b": {
+      "text": "есть тридцать секунд на последнее слово.",
+      "file": "phrases/p34b_last_word_seconds.m4a",
+      "ogg": "phrases/p34b_last_word_seconds.ogg",
+      "durationMs": 1975,
+      "bytes": 51952,
+      "hash": "08c9b2800dfb835dce0eedd022e1d58ca2f3c042ec0b647eff346dc5c2cb7ff9"
+    },
+    "P35": {
+      "text": "Я также проверил игрока",
+      "file": "phrases/p35_sheriff_also_checked.m4a",
+      "ogg": "phrases/p35_sheriff_also_checked.ogg",
+      "durationMs": 1243,
+      "bytes": 34378,
+      "hash": "98a65a419c25e3f0d440b0538e4aeb41a1b222bff100e79fb2b95938b398d675"
+    },
+    "P36": {
+      "text": "Я обычный мирный житель.",
+      "file": "phrases/p36_claim_civilian.m4a",
+      "ogg": "phrases/p36_claim_civilian.ogg",
+      "durationMs": 1342,
+      "bytes": 35848,
+      "hash": "9a35c20416f38bad208474749aae6a56f83a68770098793043efad6979247542"
     }
   },
   "numbers": {

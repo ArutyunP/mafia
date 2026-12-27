@@ -47,7 +47,7 @@ import { determineWinner } from './victory.js';
 
 export const DEFAULT_SETTINGS: Settings = {
   playMode: 'local',
-  votingMode: 'host',
+  votingMode: 'app',
   dayTimerSec: 0,
   revealEliminatedRole: false,
   highlightAction: true,
@@ -145,6 +145,7 @@ export function createGame(input: CreateGameInput): GameState {
     nick: player.nick.trim(),
     seat: index + 1,
     role: deck[index]!,
+    isBot: player.isBot === true,
     alive: true,
     eliminatedAtRound: null,
     eliminatedCause: null,
@@ -166,7 +167,11 @@ export function createGame(input: CreateGameInput): GameState {
     deadlineAt: null,
     startedAt: input.now ?? 0,
     night: emptyNight(),
+    nominations: [],
+    defense: null,
     vote: null,
+    voteSpeech: null,
+    lastWord: null,
     doubleExilePending: false,
     dayTimer: null,
     dayLastSpeakerId: null,
@@ -231,6 +236,9 @@ function enterPhase(
   state.phaseId = phaseIdFor(state.gameId, state.round, phase);
   state.deadlineAt = computeDeadline(phase, timing);
   state.dayTimer = null;
+  if (phase !== 'last_word') {
+    state.lastWord = null;
+  }
   emitEvent(
     state,
     out,
@@ -251,6 +259,7 @@ function finishGame(state: GameState, out: DomainEvent[], winner: Winner): void 
   state.phaseId = phaseIdFor(state.gameId, state.round, 'finished');
   state.deadlineAt = null;
   state.dayTimer = null;
+  state.lastWord = null;
   emitEvent(
     state,
     out,
@@ -271,7 +280,11 @@ function finishGame(state: GameState, out: DomainEvent[], winner: Winner): void 
 function startNight(state: GameState, out: DomainEvent[], round: number, timing: PhaseTiming): void {
   state.round = round;
   state.night = emptyNight();
+  state.nominations = [];
+  state.defense = null;
   state.vote = null;
+  state.voteSpeech = null;
+  state.lastWord = null;
   enterPhase(state, out, 'night_intro', timing);
 }
 
@@ -284,32 +297,196 @@ function enterMorning(state: GameState, out: DomainEvent[], timing: PhaseTiming)
 }
 
 function enterDay(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+  state.nominations = [];
+  state.defense = null;
+  state.vote = null;
+  state.voteSpeech = null;
   enterPhase(state, out, 'day', timing);
 }
 
-function enterVote(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+/** Уникальные выставленные кандидаты: живые, по возрастанию мест. */
+function nominationCandidates(state: GameState): string[] {
+  const ids = new Set<string>();
+  for (const nomination of state.nominations) {
+    for (const targetId of nomination.targetIds) {
+      const target = playerById(state, targetId);
+      if (target?.alive) {
+        ids.add(target.id);
+      }
+    }
+  }
+  return [...ids].sort((left, right) => seatOf(state, left) - seatOf(state, right));
+}
+
+function enterVote(
+  state: GameState,
+  out: DomainEvent[],
+  timing: PhaseTiming,
+  candidates: string[] | null = null,
+): void {
   const doubleExile = state.doubleExilePending;
   state.doubleExilePending = false;
+  state.nominations = [];
+  state.defense = null;
+  state.voteSpeech = null;
   state.vote = {
     ballotNo: 1,
     doubleExile,
     roundNo: 1,
-    candidates: null,
+    candidates,
+    isRevote: false,
     votes: [],
     result: null,
     revote: false,
     closed: false,
   };
-  enterPhase(state, out, 'vote', timing, { voteRoundNo: 1, ballotNo: 1, doubleExile });
+  enterPhase(state, out, 'vote', timing, {
+    voteRoundNo: 1,
+    ballotNo: 1,
+    doubleExile,
+    candidates: candidates ? candidates.map((id) => seatOf(state, id)).sort((a, b) => a - b) : null,
+    revote: false,
+  });
+}
+
+/** Публичное событие оправдания: кто из выставленных говорит и сколько их всего. */
+function emitDefense(state: GameState, out: DomainEvent[]): void {
+  const defense = state.defense;
+  if (!defense) {
+    return;
+  }
+  const speaker = playerById(state, defense.candidates[defense.speakerIndex] ?? '');
+  emitEvent(
+    state,
+    out,
+    publicEvent('defense', {
+      roundNo: state.round,
+      candidates: defense.candidates.map((id) => seatOf(state, id)).sort((a, b) => a - b),
+      speakerSeat: speaker?.seat ?? null,
+      index: defense.speakerIndex,
+      total: defense.candidates.length,
+    }),
+  );
+}
+
+/** Вход в фазу оправданий выставленных; без выставленных — сразу голосование по всем живым. */
+function enterDefense(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+  const candidates = nominationCandidates(state);
+  if (candidates.length === 0) {
+    enterVote(state, out, timing, null);
+    return;
+  }
+  state.defense = { candidates, speakerIndex: 0 };
+  enterPhase(state, out, 'defense', timing, {
+    candidates: candidates.map((id) => seatOf(state, id)).sort((a, b) => a - b),
+  });
+  emitDefense(state, out);
+}
+
+/** Ход оправданий: следующий выставленный или (после последнего) голосование по выставленным. */
+function advanceDefense(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+  const defense = state.defense;
+  if (!defense) {
+    return;
+  }
+  if (defense.speakerIndex + 1 < defense.candidates.length) {
+    defense.speakerIndex += 1;
+    state.deadlineAt = computeDeadline('defense', timing);
+    emitDefense(state, out);
+    return;
+  }
+  const candidates = defense.candidates.filter((id) => playerById(state, id)?.alive === true);
+  state.defense = null;
+  enterVote(state, out, timing, candidates.length > 0 ? candidates : null);
 }
 
 function enterSecondBallot(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
   const roundNo = state.vote!.roundNo + 1;
-  state.vote = { roundNo, ballotNo: 2, doubleExile: true, candidates: null, votes: [], result: null, revote: false, closed: false };
-  enterPhase(state, out, 'vote', timing, { voteRoundNo: roundNo, ballotNo: 2, doubleExile: true });
+  state.vote = {
+    roundNo,
+    ballotNo: 2,
+    doubleExile: true,
+    candidates: null,
+    isRevote: false,
+    votes: [],
+    result: null,
+    revote: false,
+    closed: false,
+  };
+  enterPhase(state, out, 'vote', timing, { voteRoundNo: roundNo, ballotNo: 2, doubleExile: true, revote: false });
   state.phaseId = `${state.gameId}:${state.round}:vote:${roundNo}`;
   const event = out.at(-1);
   if (event?.type === 'phase_changed') event.payload.phaseId = state.phaseId;
+}
+
+/** Публичное событие оправдательной речи: кто говорит и сколько кандидатов всего. */
+function emitVoteSpeech(state: GameState, out: DomainEvent[]): void {
+  const speech = state.voteSpeech;
+  if (!speech) {
+    return;
+  }
+  const speaker = playerById(state, speech.candidates[speech.speakerIndex] ?? '');
+  emitEvent(
+    state,
+    out,
+    publicEvent('vote_speech', {
+      roundNo: speech.roundNo,
+      ballotNo: speech.ballotNo,
+      doubleExile: speech.doubleExile,
+      candidates: speech.candidates.map((id) => seatOf(state, id)).sort((a, b) => a - b),
+      speakerSeat: speaker?.seat ?? null,
+      index: speech.speakerIndex,
+      total: speech.candidates.length,
+    }),
+  );
+}
+
+/** Вход в переголосование среди лидеров после оправдательных речей. */
+function enterRevote(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+  const speech = state.voteSpeech;
+  if (!speech) {
+    return;
+  }
+  state.voteSpeech = null;
+  state.vote = {
+    roundNo: speech.roundNo,
+    ballotNo: speech.ballotNo,
+    doubleExile: speech.doubleExile,
+    candidates: speech.candidates,
+    isRevote: true,
+    votes: [],
+    result: null,
+    revote: false,
+    closed: false,
+  };
+  enterPhase(state, out, 'vote', timing, {
+    voteRoundNo: speech.roundNo,
+    ballotNo: speech.ballotNo,
+    doubleExile: speech.doubleExile,
+    candidates: speech.candidates.map((id) => seatOf(state, id)).sort((a, b) => a - b),
+    revote: true,
+  });
+  state.phaseId = `${state.gameId}:${state.round}:vote:${speech.roundNo}`;
+  const event = out.at(-1);
+  if (event?.type === 'phase_changed') event.payload.phaseId = state.phaseId;
+}
+
+/**
+ * Ход оправдательных речей: ведущий или таймер передаёт слово следующему
+ * кандидату, после последнего начинается переголосование среди лидеров.
+ */
+function advanceVoteSpeech(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+  const speech = state.voteSpeech;
+  if (!speech) {
+    return;
+  }
+  if (speech.speakerIndex + 1 < speech.candidates.length) {
+    speech.speakerIndex += 1;
+    state.deadlineAt = computeDeadline('vote_speech', timing);
+    emitVoteSpeech(state, out);
+    return;
+  }
+  enterRevote(state, out, timing);
 }
 
 function finalizeVote(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
@@ -318,7 +495,7 @@ function finalizeVote(state: GameState, out: DomainEvent[], timing: PhaseTiming)
     return;
   }
   const roundNo = vote.roundNo;
-  const isRevote = vote.candidates !== null;
+  const isRevote = vote.isRevote;
   const result = tallyVotes(state, vote.votes, roundNo);
   if (isRevote) {
     result.revote = false;
@@ -332,14 +509,19 @@ function finalizeVote(state: GameState, out: DomainEvent[], timing: PhaseTiming)
       .flatMap((row) => {
         const leader = playerBySeat(state, row.seat);
         return leader ? [leader.id] : [];
-      });
-    vote.candidates = leaderIds;
-    vote.roundNo = roundNo + 1;
-    vote.votes = [];
-    vote.closed = false;
+      })
+      .sort((left, right) => seatOf(state, left) - seatOf(state, right));
+    // Первый тур закрыт; кандидаты получают оправдательные речи, затем — переголосование.
+    vote.closed = true;
     vote.revote = true;
-    state.deadlineAt =
-      timing.now === undefined ? null : timing.now + DEFAULT_DURATIONS_MS.vote;
+    state.voteSpeech = {
+      candidates: leaderIds,
+      speakerIndex: 0,
+      roundNo: roundNo + 1,
+      ballotNo: vote.ballotNo,
+      doubleExile: vote.doubleExile,
+    };
+    enterPhase(state, out, 'vote_speech', timing);
     emitEvent(
       state,
       out,
@@ -351,6 +533,7 @@ function finalizeVote(state: GameState, out: DomainEvent[], timing: PhaseTiming)
         revote: true,
       }),
     );
+    emitVoteSpeech(state, out);
     return;
   }
 
@@ -361,40 +544,145 @@ function finalizeVote(state: GameState, out: DomainEvent[], timing: PhaseTiming)
     emitEvent(state, out, publicEvent('double_exile_queued', { nextRound: state.round + 1 }));
   }
   const eliminatedId = result.eliminatedId;
+  const eliminated = eliminatedId ? playerById(state, eliminatedId) : undefined;
+  let winner: Winner | null = null;
+  if (eliminated) {
+    // П-20/П-22: сначала помечаем изгнанного выбывшим — от этого зависит победа.
+    eliminated.alive = false;
+    eliminated.eliminatedAtRound = state.round;
+    eliminated.eliminatedCause = 'vote';
+    winner = determineWinner(state);
+  }
+  const lastWordAhead = eliminated !== undefined && winner === null;
   emitEvent(
     state,
     out,
     voteResult({
-      eliminatedSeat: eliminatedId ? seatOf(state, eliminatedId) : null,
+      eliminatedSeat: eliminated ? eliminated.seat : null,
       tallies: result.tallies,
       tie: result.tie,
       roundNo,
       revote: false,
       doubleExileQueued: isRevote && result.tie,
+      ...(eliminated ? { lastWord: lastWordAhead } : {}),
     }),
   );
 
-  if (eliminatedId) {
-    const eliminated = playerById(state, eliminatedId);
-    if (eliminated) {
-      eliminated.alive = false;
-      eliminated.eliminatedAtRound = state.round;
-      eliminated.eliminatedCause = 'vote';
-      const payload: Record<string, unknown> = {
-        seat: eliminated.seat,
-        cause: 'vote',
-        roundNo: state.round,
+  if (eliminated) {
+    const payload: Record<string, unknown> = {
+      seat: eliminated.seat,
+      cause: 'vote',
+      roundNo: state.round,
+    };
+    if (state.settings.revealEliminatedRole) {
+      payload.role = eliminated.role;
+    }
+    emitEvent(state, out, playerEliminated(payload));
+    if (winner !== null) {
+      finishGame(state, out, winner);
+    } else {
+      // П-20/П-22: партия продолжается — изгнанный получает последнее слово (30 с).
+      state.lastWord = {
+        playerId: eliminated.id,
+        ballotNo: vote.ballotNo,
+        doubleExile: vote.doubleExile,
       };
-      if (state.settings.revealEliminatedRole) {
-        payload.role = eliminated.role;
+      enterPhase(state, out, 'last_word', timing);
+      state.phaseId = `${state.gameId}:${state.round}:last_word:${vote.roundNo}`;
+      const phaseEvent = out.at(-1);
+      if (phaseEvent?.type === 'phase_changed') {
+        phaseEvent.payload.phaseId = state.phaseId;
       }
-      emitEvent(state, out, playerEliminated(payload));
-      const winner = determineWinner(state);
-      if (winner) {
-        finishGame(state, out, winner);
-      }
+      emitEvent(
+        state,
+        out,
+        publicEvent('last_word', {
+          seat: eliminated.seat,
+          nick: eliminated.nick,
+          roundNo: state.round,
+          ballotNo: vote.ballotNo,
+          doubleExile: vote.doubleExile,
+        }),
+      );
     }
   }
+}
+
+/** П-22: после последнего слова — второй тур двойного изгнания либо ночь. */
+function afterLastWord(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+  const lastWord = state.lastWord;
+  state.lastWord = null;
+  if (lastWord && lastWord.doubleExile && lastWord.ballotNo === 1) {
+    enterSecondBallot(state, out, timing);
+    return;
+  }
+  startNight(state, out, state.round + 1, timing);
+}
+
+/** Реплика бота (§4.11.3): только день, оправдательная речь или последнее слово. */
+function handleSpeech(
+  state: GameState,
+  command: Extract<Command, { type: 'speech' }>,
+  original: GameState,
+): CommandResult {
+  const allowed =
+    state.phase === 'day' ||
+    state.phase === 'defense' ||
+    state.phase === 'vote_speech' ||
+    state.phase === 'last_word';
+  if (!allowed) {
+    return reject(original, 'E_NOT_YOUR_TURN', 'Реплики звучат только днём, в оправдательной речи и последнем слове');
+  }
+  const actor = playerById(state, command.actorId);
+  if (!actor) {
+    return reject(original, 'E_FORBIDDEN', 'Игрок не найден');
+  }
+  if (state.phase === 'last_word') {
+    if (!state.lastWord || state.lastWord.playerId !== actor.id) {
+      return reject(original, 'E_FORBIDDEN', 'Сейчас говорит другой игрок');
+    }
+  } else if (state.phase === 'defense') {
+    const speakerId = state.defense?.candidates[state.defense.speakerIndex];
+    if (!speakerId || speakerId !== actor.id) {
+      return reject(original, 'E_FORBIDDEN', 'Сейчас оправдывается другой игрок');
+    }
+  } else if (!actor.alive) {
+    return reject(original, 'E_FORBIDDEN', 'Выбывший игрок не говорит');
+  }
+  if (command.kind === 'sheriff_found_mafia' || command.kind === 'sheriff_found_civilian') {
+    if (command.targetSeat === null) {
+      return reject(original, 'E_TARGET_INVALID', 'Нужна цель проверки');
+    }
+  }
+  // Одна и та же реплика одного игрока в одной фазе не повторяется (Л-5).
+  const phaseStart = state.log.map((event) => event.type).lastIndexOf('phase_changed');
+  const repeated = state.log
+    .slice(phaseStart + 1)
+    .some(
+      (event) =>
+        event.type === 'player_speech' &&
+        event.payload.actorId === actor.id &&
+        event.payload.kind === command.kind,
+    );
+  if (repeated) {
+    return reject(original, 'E_ALREADY_ACTED', 'Эта реплика уже произнесена в этой фазе');
+  }
+  const out: DomainEvent[] = [];
+  emitEvent(
+    state,
+    out,
+    publicEvent('player_speech', {
+      actorId: actor.id,
+      seat: actor.seat,
+      nick: actor.nick,
+      kind: command.kind,
+      targetSeat: command.targetSeat,
+      text: command.text,
+      phraseIds: command.phraseIds,
+      at: command.now ?? 0,
+    }),
+  );
+  return { state, events: out };
 }
 
 function reject(original: GameState, code: ErrorCode, message: string): CommandResult {
@@ -444,13 +732,29 @@ function handleNext(state: GameState, out: DomainEvent[], command: Extract<Comma
   const timing: PhaseTiming = { now: command.now, deadlineAt: command.deadlineAt };
   switch (state.phase) {
     case 'dealing':
+      enterPhase(state, out, 'greeting', timing);
+      return { state, events: out };
+    case 'greeting':
       startNight(state, out, 1, timing);
       return { state, events: out };
     case 'morning':
       enterDay(state, out, timing);
       return { state, events: out };
     case 'day':
-      enterVote(state, out, timing);
+      if (nominationCandidates(state).length > 0) {
+        enterDefense(state, out, timing);
+      } else {
+        enterVote(state, out, timing, null);
+      }
+      return { state, events: out };
+    case 'defense':
+      advanceDefense(state, out, timing);
+      return { state, events: out };
+    case 'vote_speech':
+      advanceVoteSpeech(state, out, timing);
+      return { state, events: out };
+    case 'last_word':
+      afterLastWord(state, out, timing);
       return { state, events: out };
     case 'vote':
       if (!state.vote || !state.vote.result || state.vote.revote) {
@@ -612,6 +916,65 @@ function handleDoctorHeal(
   return { state, events: out };
 }
 
+/** Выставление кандидатов в дне: до двух живых других игроков; повтор заменяет выбор. */
+function handleNominate(
+  state: GameState,
+  command: Extract<Command, { type: 'nominate' }>,
+  original: GameState,
+): CommandResult {
+  if (state.phase !== 'day') {
+    return reject(original, 'E_NOT_YOUR_TURN', 'Выставлять кандидатов можно только в фазе дня');
+  }
+  const actor = playerById(state, command.actorId);
+  if (!actor || !actor.alive) {
+    return reject(original, 'E_FORBIDDEN', 'Выставляют только живые игроки');
+  }
+  if (!Array.isArray(command.targetSeats)) {
+    return reject(original, 'E_TARGET_INVALID', 'Ожидается список номеров');
+  }
+  if (command.targetSeats.length > 2) {
+    return reject(original, 'E_TARGET_INVALID', 'Можно выставить не больше двух игроков');
+  }
+  if (new Set(command.targetSeats).size !== command.targetSeats.length) {
+    return reject(original, 'E_TARGET_INVALID', 'Игрок указан дважды');
+  }
+  const targetIds: string[] = [];
+  for (const seat of command.targetSeats) {
+    if (!Number.isInteger(seat)) {
+      return reject(original, 'E_TARGET_INVALID', 'Номер места должен быть целым числом');
+    }
+    const target = playerBySeat(state, seat);
+    if (!target || !target.alive) {
+      return reject(original, 'E_TARGET_INVALID', `Место ${seat} не может быть кандидатом`);
+    }
+    if (target.id === actor.id) {
+      return reject(original, 'E_TARGET_INVALID', 'Себя выставить нельзя');
+    }
+    targetIds.push(target.id);
+  }
+  targetIds.sort((left, right) => seatOf(state, left) - seatOf(state, right));
+  const nomination = { voterId: actor.id, targetIds };
+  const index = state.nominations.findIndex((item) => item.voterId === actor.id);
+  if (index >= 0) {
+    state.nominations[index] = nomination;
+  } else {
+    state.nominations.push(nomination);
+  }
+  const out: DomainEvent[] = [];
+  emitEvent(
+    state,
+    out,
+    publicEvent('nomination_cast', {
+      roundNo: state.round,
+      actorSeat: actor.seat,
+      actorNick: actor.nick,
+      targetSeats: targetIds.map((id) => seatOf(state, id)),
+      candidates: nominationCandidates(state).map((id) => seatOf(state, id)),
+    }),
+  );
+  return { state, events: out };
+}
+
 function handleCastVote(
   state: GameState,
   command: Extract<Command, { type: 'cast_vote' }>,
@@ -739,6 +1102,18 @@ function handlePhaseTimeout(
     out,
     hostEvent('phase_timeout', { phase: state.phase, phaseId: state.phaseId, deadlineAt: state.deadlineAt }),
   );
+  if (state.phase === 'defense') {
+    advanceDefense(state, out, { now: command.now });
+    return { state, events: out };
+  }
+  if (state.phase === 'vote_speech') {
+    advanceVoteSpeech(state, out, { now: command.now });
+    return { state, events: out };
+  }
+  if (state.phase === 'last_word') {
+    afterLastWord(state, out, { now: command.now });
+    return { state, events: out };
+  }
   if (state.phase === 'vote') {
     if (!state.vote || state.settings.votingMode !== 'app') {
       return reject(original, 'E_STATE_INVALID', 'В режиме ведущего таймаута голосования нет');
@@ -888,6 +1263,8 @@ export function applyCommand(state: GameState, command: Command): CommandResult 
       return handleSheriffCheck(next, command, state);
     case 'doctor_heal':
       return handleDoctorHeal(next, command, state);
+    case 'nominate':
+      return handleNominate(next, command, state);
     case 'cast_vote':
       return handleCastVote(next, command, state);
     case 'host_vote_result':
@@ -904,6 +1281,8 @@ export function applyCommand(state: GameState, command: Command): CommandResult 
       return handleDayTimerStop(next, state);
     case 'day_timer_expire':
       return handleDayTimerExpire(next, command, state);
+    case 'speech':
+      return handleSpeech(next, command, state);
     case 'pause': {
       next.paused = command.paused;
       if (command.paused && next.dayTimer && !next.dayTimer.expired) {
@@ -926,6 +1305,7 @@ export function applyCommand(state: GameState, command: Command): CommandResult 
       next.phaseId = phaseIdFor(next.gameId, next.round, 'finished');
       next.deadlineAt = null;
       next.dayTimer = null;
+      next.lastWord = null;
       emitEvent(next, out, publicEvent('game_aborted', { reason: 'host_aborted' }));
       return { state: next, events: out };
     }

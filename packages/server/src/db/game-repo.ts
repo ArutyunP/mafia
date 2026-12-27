@@ -1,14 +1,17 @@
 import type {
   Composition,
   DayTimer,
+  Defense,
   DomainEvent,
   DomainEventType,
   GamePlayer,
   GameState,
+  Nomination,
   Phase,
   Role,
   Settings,
   VoteResult,
+  VoteSpeech,
   VoteState,
 } from '@mafia/core';
 import { ulid } from '../ids.js';
@@ -38,6 +41,7 @@ export interface GamePlayerRow {
   nick_snapshot: string;
   seat: number;
   role: Role;
+  is_bot: number;
   alive: number;
   eliminated_at_round: number | null;
   eliminated_cause: 'night' | 'vote' | null;
@@ -47,10 +51,13 @@ export interface GamePlayerRow {
 const PHASES: ReadonlySet<string> = new Set<Phase>([
   'lobby',
   'dealing',
+  'greeting',
   'night',
   'morning',
   'day',
   'vote',
+  'vote_speech',
+  'last_word',
   'finished',
   'night_intro',
   'mafia_meet',
@@ -100,8 +107,8 @@ export class GameRepository {
     );
     const insertPlayer = this.db.prepare(
       `INSERT INTO game_player (id, game_id, player_id, nick_snapshot, seat, role,
-         alive, eliminated_at_round, eliminated_cause, win)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+         is_bot, alive, eliminated_at_round, eliminated_cause, win)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     );
     const insertEvent = this.db.prepare(
       `INSERT INTO event (id, game_id, seq, type, payload, for_host_only, created_at)
@@ -125,6 +132,7 @@ export class GameRepository {
           player.nick,
           player.seat,
           player.role,
+          player.isBot ? 1 : 0,
           player.alive ? 1 : 0,
           player.eliminatedAtRound,
           player.eliminatedCause,
@@ -377,6 +385,7 @@ export class GameRepository {
       nick: item.nick_snapshot,
       seat: item.seat,
       role: item.role,
+      isBot: item.is_bot === 1,
       alive: item.alive === 1,
       eliminatedAtRound: item.eliminated_at_round,
       eliminatedCause: item.eliminated_cause,
@@ -409,6 +418,10 @@ export class GameRepository {
         resolved: null,
       },
       vote: this.restoreVote(row.id, current.phase, current.roundNo, events),
+      nominations: this.restoreNominations(current.phase, current.roundNo, events, players),
+      defense: this.restoreDefense(current.phase, current.roundNo, events, players),
+      voteSpeech: this.restoreVoteSpeech(current.phase, current.roundNo, events, players),
+      lastWord: this.restoreLastWord(current.phase, events, players),
       doubleExilePending: events.reduce((pending, event) => {
         if (event.type === 'double_exile_queued') return true;
         if (event.type === 'phase_changed' && event.payload.phase === 'vote' && event.payload.doubleExile === true) return false;
@@ -419,6 +432,30 @@ export class GameRepository {
       doctorLastTargetId: row.doctor_last_target_id,
       doctorLastRound: row.doctor_last_round,
       log: events,
+    };
+  }
+
+  /** Последнее слово после рестарта: кто изгнан и нужно ли второе голосование. */
+  private restoreLastWord(
+    phase: Phase,
+    events: readonly DomainEvent[],
+    players: readonly GamePlayer[],
+  ): GameState['lastWord'] {
+    if (phase !== 'last_word') {
+      return null;
+    }
+    const event = [...events].reverse().find((item) => item.type === 'last_word');
+    if (!event || typeof event.payload.seat !== 'number') {
+      return null;
+    }
+    const player = players.find((item) => item.seat === event.payload.seat);
+    if (!player) {
+      return null;
+    }
+    return {
+      playerId: player.id,
+      ballotNo: event.payload.ballotNo === 2 ? 2 : 1,
+      doubleExile: event.payload.doubleExile === true,
     };
   }
 
@@ -474,6 +511,143 @@ export class GameRepository {
     return { timer, lastSpeakerId };
   }
 
+  /** Выставления кандидатов дня после рестарта: последнее событие каждого игрока. */
+  private restoreNominations(
+    phase: Phase,
+    gameRound: number,
+    events: readonly DomainEvent[],
+    players: readonly GamePlayer[],
+  ): Nomination[] {
+    if (phase !== 'day' && phase !== 'defense') {
+      return [];
+    }
+    const seatToPlayer = new Map(players.map((player) => [player.seat, player.id]));
+    let startSeq = -1;
+    for (const event of events) {
+      if (
+        event.type === 'phase_changed' &&
+        event.payload.phase === 'day' &&
+        typeof event.payload.roundNo === 'number' &&
+        event.payload.roundNo === gameRound
+      ) {
+        startSeq = event.seq;
+      }
+    }
+    const byActor = new Map<number, string[]>();
+    for (const event of events) {
+      if (event.seq <= startSeq || event.type !== 'nomination_cast') {
+        continue;
+      }
+      const actorSeat = event.payload.actorSeat;
+      const targetSeats = event.payload.targetSeats;
+      if (typeof actorSeat !== 'number' || !Array.isArray(targetSeats)) {
+        continue;
+      }
+      const targetIds = targetSeats.flatMap((seat) => {
+        if (typeof seat !== 'number') {
+          return [];
+        }
+        const playerId = seatToPlayer.get(seat);
+        return playerId ? [playerId] : [];
+      });
+      byActor.set(actorSeat, targetIds);
+    }
+    return [...byActor.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .flatMap(([seat, targetIds]) => {
+        const voterId = seatToPlayer.get(seat);
+        return voterId ? [{ voterId, targetIds }] : [];
+      });
+  }
+
+  /** Оправдательные речи выставленных после рестарта: последнее событие `defense`. */
+  private restoreDefense(
+    phase: Phase,
+    _gameRound: number,
+    events: readonly DomainEvent[],
+    players: readonly GamePlayer[],
+  ): Defense | null {
+    if (phase !== 'defense') {
+      return null;
+    }
+    const event = [...events].reverse().find((item) => item.type === 'defense');
+    if (!event || !Array.isArray(event.payload.candidates)) {
+      return null;
+    }
+    const seatToPlayer = new Map(players.map((player) => [player.seat, player.id]));
+    const candidates = event.payload.candidates.flatMap((seat) => {
+      if (typeof seat !== 'number') {
+        return [];
+      }
+      const playerId = seatToPlayer.get(seat);
+      return playerId ? [playerId] : [];
+    });
+    if (candidates.length === 0) {
+      return null;
+    }
+    const rawIndex = event.payload.index;
+    const speakerIndex =
+      typeof rawIndex === 'number' ? Math.min(Math.max(0, rawIndex), candidates.length - 1) : 0;
+    return { candidates, speakerIndex };
+  }
+
+  /**
+   * Оправдательные речи после рестарта: кандидаты берутся из последнего
+   * `vote_result` с равенством, текущий говорящий — из последнего `vote_speech`.
+   */
+  private restoreVoteSpeech(
+    phase: Phase,
+    gameRound: number,
+    events: readonly DomainEvent[],
+    players: readonly GamePlayer[],
+  ): VoteSpeech | null {
+    if (phase !== 'vote_speech') {
+      return null;
+    }
+    const seatToPlayer = new Map(players.map((player) => [player.seat, player.id]));
+    const ballotEntry = [...events].reverse().find((event) =>
+      event.type === 'phase_changed' && event.payload.phase === 'vote' && event.round === gameRound);
+    const tieResult = [...events].reverse().find((event) =>
+      event.type === 'vote_result' && event.round === gameRound && event.payload.revote === true);
+    if (!tieResult) {
+      return null;
+    }
+    const tallies: Array<Record<string, unknown>> = Array.isArray(tieResult.payload.tallies)
+      ? (tieResult.payload.tallies as Array<Record<string, unknown>>)
+      : [];
+    const max = tallies.reduce(
+      (value, row) => Math.max(value, typeof row.count === 'number' ? row.count : 0),
+      0,
+    );
+    const candidates = tallies
+      .filter((row) => row.count === max && typeof row.seat === 'number')
+      .map((row) => row.seat as number)
+      .sort((left, right) => left - right)
+      .flatMap((seat) => {
+        const playerId = seatToPlayer.get(seat);
+        return playerId ? [playerId] : [];
+      });
+    const lastSpeech = events
+      .filter(
+        (event) =>
+          event.type === 'vote_speech' && event.round === gameRound && event.seq > tieResult.seq,
+      )
+      .at(-1);
+    const speakerIndex =
+      typeof lastSpeech?.payload.index === 'number'
+        ? Math.min(Math.max(0, lastSpeech.payload.index), Math.max(0, candidates.length - 1))
+        : 0;
+    const roundNo =
+      typeof tieResult.payload.roundNo === 'number' ? tieResult.payload.roundNo + 1 : 2;
+    return {
+      candidates,
+      speakerIndex,
+      roundNo,
+      ballotNo: ballotEntry?.payload.ballotNo === 2 ? 2 : 1,
+      doubleExile: ballotEntry?.payload.doubleExile === true,
+    };
+  }
+
   /**
    * Голосование после рестарта: тур и итог восстанавливаются из журнала
    * `vote_result`, поданные голоса — из таблицы `vote` (§4.3, М-6).
@@ -484,7 +658,7 @@ export class GameRepository {
     gameRound: number,
     events: readonly DomainEvent[],
   ): VoteState | null {
-    if (phase !== 'vote') {
+    if (phase !== 'vote' && phase !== 'last_word') {
       return null;
     }
     const rows = this.playersOf(gameId);
@@ -495,8 +669,18 @@ export class GameRepository {
       event.type === 'phase_changed' && event.payload.phase === 'vote' && event.round === gameRound);
     const ballotNo = entry?.payload.ballotNo === 2 ? 2 : 1;
     const doubleExile = entry?.payload.doubleExile === true;
+    const isRevote = entry?.payload.revote === true;
     let roundNo = typeof entry?.payload.voteRoundNo === 'number' ? entry.payload.voteRoundNo : 1;
-    let candidates: string[] | null = null;
+    // Лидеры переголосования приходят в phase_changed при входе в тур.
+    let candidates: string[] | null = Array.isArray(entry?.payload.candidates)
+      ? entry.payload.candidates.flatMap((seat) => {
+          if (typeof seat !== 'number') {
+            return [];
+          }
+          const playerId = seatToPlayer.get(seat);
+          return playerId ? [playerId] : [];
+        })
+      : null;
     let result: VoteResult | null = null;
     let revote = false;
     let closed = false;
@@ -560,7 +744,7 @@ export class GameRepository {
       return [{ voterId, targetId, abstain: row.abstain === 1 }];
     });
 
-    return { roundNo, ballotNo, doubleExile, candidates, votes, result, revote, closed };
+    return { roundNo, ballotNo, doubleExile, candidates, isRevote, votes, result, revote, closed };
   }
 
   private toDomainEvent(row: EventRow): DomainEvent {    const payload = JSON.parse(row.payload) as Record<string, unknown>;

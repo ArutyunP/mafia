@@ -11,10 +11,14 @@ export type Role = 'civilian' | 'mafia' | 'don' | 'sheriff' | 'doctor';
 export type Phase =
   | 'lobby'
   | 'dealing'
+  | 'greeting'
   | 'night'
   | 'morning'
   | 'day'
+  | 'defense'
   | 'vote'
+  | 'vote_speech'
+  | 'last_word'
   | 'finished'
   | 'night_intro'
   | 'mafia_meet'
@@ -81,7 +85,19 @@ export interface PlayerView {
   nick: string;
   seat: number;
   connected: boolean;
+  isBot?: boolean;
 }
+
+/** Виды реплик ботов (§4.11.3, P26–P33). */
+export type SpeechKind =
+  | 'sheriff_found_mafia'
+  | 'sheriff_found_civilian'
+  | 'sheriff_reveal'
+  | 'doctor_reveal'
+  | 'lie_doctor'
+  | 'lie_sheriff'
+  | 'lie_civilian'
+  | 'claim_civilian';
 
 export interface MeView {
   id: string;
@@ -121,6 +137,8 @@ export interface JoinedPayload {
 
 export interface HostResumePayload {
   state: RoomStatePayload;
+  /** Абсолютная ссылка для игроков (LAN-IP или BASE_URL); относительная — если origin не определён. */
+  joinUrl: string;
 }
 
 export interface TeammateView {
@@ -263,8 +281,10 @@ export interface VoteStatePayload {
   ballotNo?: 1 | 2;
   doubleExile?: boolean;
   roundNo: number;
-  /** null — голосуют все живые; массив — только лидеры переголосования. */
+  /** null — цели — все живые; массив — целью может быть только выставленный или лидер переголосования. */
   candidates: number[] | null;
+  /** true — тур переголосования среди лидеров после равенства. */
+  revote?: boolean;
   /** Номера живых мест — цели голосования (без ролей и ников). */
   seats: number[];
   /** Кто может голосовать в этом туре (для пульта ведущего). */
@@ -304,6 +324,91 @@ export interface DaySpeakerPayload {
   speakerSeat: number | null;
 }
 
+/** `vote:speech` — оправдательная речь кандидата после равенства голосов. */
+export interface VoteSpeechPayload {
+  /** Номер предстоящего тура переголосования. */
+  roundNo: number;
+  candidates: number[];
+  speakerSeat: number | null;
+  speakerIndex: number;
+  total: number;
+  deadlineAt: number | null;
+  durationSec: number;
+  /** Только в `remote`: ники кандидатов по местам. */
+  nickBySeat: Record<string, string> | null;
+}
+
+/** Выставление кандидата живым игроком в дневной фазе. */
+export interface NominationView {
+  voterSeat: number;
+  targetSeats: number[];
+}
+
+/** `day:nominations` — все выставления дня и итоговый список кандидатов. */
+export interface NominationsPayload {
+  /** Уникальные выставленные места по возрастанию. */
+  candidates: number[];
+  /** Живые места по возрастанию — из кого можно выбирать. */
+  aliveSeats?: number[];
+  nominations: NominationView[];
+  /** Только игроку: его текущий выбор; null — ещё не выставлял. */
+  you?: number[] | null;
+  /** Только игроку в remote: ники по местам. */
+  nickBySeat?: Record<string, string> | null;
+}
+
+/** `day:defense` — оправдательная речь выставленного кандидата (по 30 с каждому). */
+export interface DefensePayload {
+  candidates: number[];
+  speakerSeat: number | null;
+  speakerIndex: number;
+  total: number;
+  deadlineAt: number | null;
+  durationSec: number;
+  nickBySeat: Record<string, string> | null;
+}
+
+/** `last_word` — последнее слово изгнанного голосованием (§4.11.4). */
+export interface LastWordPayload {
+  seat: number;
+  nick: string;
+  deadlineAt: number | null;
+  durationSec: number;
+}
+
+/** `speech` — реплика бота в общей ленте (§4.11.3). */
+export interface SpeechPayload {
+  seat: number;
+  nick: string;
+  kind: SpeechKind;
+  targetSeat: number | null;
+  text: string;
+  phraseIds: string[];
+  at: number;
+}
+
+/** `mafia:hint` — подсказка дона живой мафии-человеку (Б-12). */
+export interface MafiaHintPayload {
+  targetSeat: number;
+  text: string;
+}
+
+/** Одна комната в списке «Мои комнаты» ведущего (§4.11.5). */
+export interface HostRoomSummary {
+  token: string;
+  code: string;
+  status: 'open' | 'closed';
+  phase: Phase | null;
+  roundNo: number | null;
+  players: number;
+  running: boolean;
+  finished: boolean;
+}
+
+export interface HostRoomsPayload {
+  rooms: HostRoomSummary[];
+}
+
 /** `vote:result` — всем: только итоги по местам, кто за кого — нет (Г-8). */
 export interface VoteResultPayload {
   doubleExileQueued?: boolean;
@@ -313,6 +418,8 @@ export interface VoteResultPayload {
   tie: boolean;
   /** true — тур закончился равенством и будет переголосование среди лидеров. */
   revote: boolean;
+  /** true — после изгнания партия продолжается последним словом (30 с, §4.11.4). */
+  lastWord?: boolean;
 }
 
 /** `player:eliminated` — всем; роль только при `revealEliminatedRole`. */
@@ -429,7 +536,7 @@ export interface GameStartedPayload {
   roundNo: number;
   deadlineAt: number | null;
   composition: Composition;
-  players: Array<{ id: string; nick: string; seat: number }>;
+  players: Array<{ id: string; nick: string; seat: number; isBot?: boolean }>;
 }
 
 export interface LeavePayload {
@@ -456,6 +563,9 @@ export interface PlayerConnectionPayload {
 export interface ClientToServerEvents {
   'host:create': (ack: Ack<RoomCreatedPayload>) => void;
   'host:resume': (ack: Ack<HostResumePayload>) => void;
+  'host:rooms': (payload: { tokens: string[] }, ack: Ack<HostRoomsPayload>) => void;
+  'host:add_bot': (payload: { nick?: string } | undefined, ack: Ack<RoomStatePayload>) => void;
+  'host:abort': (ack: Ack<RoomStatePayload>) => void;
   'host:kick': (payload: { playerId: string }, ack: Ack<RoomStatePayload>) => void;
   'host:start': (ack: Ack<GameStartedPayload>) => void;
   'host:new_game': (ack: Ack<RoomStatePayload>) => void;
@@ -475,6 +585,7 @@ export interface ClientToServerEvents {
     ack: Ack<VoteCastPayload>,
   ) => void;
   'vote:close': (payload: { roundNo: number }, ack: Ack<VoteResultPayload>) => void;
+  'day:nominate': (payload: { targetSeats: number[] }, ack: Ack<NominationsPayload>) => void;
   'day:timer:start': (
     payload: { playerId: string | null },
     ack: Ack<DayTimerPayload | null>,
@@ -518,6 +629,12 @@ export interface ServerToClientEvents {
   'morning:result': (payload: MorningResultPayload) => void;
   'vote:state': (payload: VoteStatePayload) => void;
   'vote:result': (payload: VoteResultPayload) => void;
+  'vote:speech': (payload: VoteSpeechPayload) => void;
+  'day:nominations': (payload: NominationsPayload) => void;
+  'day:defense': (payload: DefensePayload) => void;
+  'last_word': (payload: LastWordPayload) => void;
+  'speech': (payload: SpeechPayload) => void;
+  'mafia:hint': (payload: MafiaHintPayload) => void;
   'day:timer': (payload: DayTimerPayload) => void;
   'day:speaker': (payload: DaySpeakerPayload) => void;
   'player:eliminated': (payload: PlayerEliminatedPayload) => void;

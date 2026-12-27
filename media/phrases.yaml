@@ -106,6 +106,66 @@ phrases:
     id: P22
     text: "Время вышло. Передайте слово следующему игроку."
     file: p22_timeout
+  P23:
+    id: P23
+    text: "Давайте познакомимся. Каждый игрок представляет себя: называет свой номер, имя и немного рассказывает о себе. После знакомства наступает первая ночь."
+    file: p23_greeting
+  P24:
+    id: P24
+    text: "Повторное голосование. Голоса снова разделились. Значит, в следующем туре будем выгонять сразу двух игроков."
+    file: p24_double_exile
+  P25:
+    id: P25
+    text: "Голоса разделились. Кандидаты, у вас есть по тридцать секунд на оправдательную речь. Затем состоится переголосование."
+    file: p25_vote_speech
+  P26:
+    id: P26
+    text: "Я шериф. Ночью я проверил игрока"
+    file: p26_sheriff_checked
+  P27:
+    id: P27
+    text: "Этот игрок — мафия."
+    file: p27_is_mafia
+  P28:
+    id: P28
+    text: "Он мирный."
+    file: p28_not_mafia
+  P29:
+    id: P29
+    text: "Я шериф."
+    file: p29_sheriff_reveal
+  P30:
+    id: P30
+    text: "Я доктор."
+    file: p30_doctor_reveal
+  P31:
+    id: P31
+    text: "Я ошибся. Я доктор."
+    file: p31_lie_doctor
+  P32:
+    id: P32
+    text: "Я ошибся. Я шериф."
+    file: p32_lie_sheriff
+  P33:
+    id: P33
+    text: "Я ошибся. Я обычный мирный житель."
+    file: p33_lie_civilian
+  P34a:
+    id: P34a
+    text: "У игрока"
+    file: p34a_last_word_player
+  P34b:
+    id: P34b
+    text: "есть тридцать секунд на последнее слово."
+    file: p34b_last_word_seconds
+  P35:
+    id: P35
+    text: "Я также проверил игрока"
+    file: p35_sheriff_also_checked
+  P36:
+    id: P36
+    text: "Я обычный мирный житель."
+    file: p36_claim_civilian
 
 numbers:
   n01: "один"

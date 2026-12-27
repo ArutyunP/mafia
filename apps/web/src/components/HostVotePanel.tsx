@@ -39,9 +39,9 @@ function ResultBlock({ result }: { result: VoteResultPayload }) {
       )}
       <p className="vote-outcome">
         {result.doubleExileQueued
-          ? 'Повторное равенство. В следующем круге будут два голосования.'
+          ? 'Повторное голосование: голоса снова разделились. В следующем туре будем выгонять сразу двух игроков.'
           : result.revote
-          ? 'Равенство — переголосование только среди лидеров.'
+          ? 'Равенство — переголосование только среди лидеров (сначала речи кандидатов по 30 секунд).'
           : result.eliminatedSeat === null
             ? 'Никто не изгнан.'
             : `Изгнан игрок №${result.eliminatedSeat}.`}
@@ -90,7 +90,8 @@ export function HostVotePanel({
   }
 
   const targets = state.candidates ?? state.seats;
-  const revote = state.candidates !== null;
+  const revote = state.revote ?? state.candidates !== null;
+  const nominated = !revote && state.candidates !== null;
 
   if (votingMode === 'app') {
     return (
@@ -119,6 +120,11 @@ export function HostVotePanel({
             {revote && state.candidates && (
               <p className="hint">
                 Переголосование среди лидеров: {state.candidates.map((seat) => `№${seat}`).join(', ')}.
+              </p>
+            )}
+            {nominated && state.candidates && (
+              <p className="hint">
+                Голосование по выставленным: {state.candidates.map((seat) => `№${seat}`).join(', ')}.
               </p>
             )}
             <button
@@ -165,10 +171,16 @@ export function HostVotePanel({
   return (
     <div className="host-vote">
       {state.doubleExile && <p className="hint">Двойное изгнание, голосование {state.ballotNo} из 2.</p>}
-      <h2>{revote ? 'Переголосование' : 'Ввод голосов'}</h2>
+      <h2>{revote ? 'Переголосование' : nominated ? 'Голосование по выставленным' : 'Ввод голосов'}</h2>
       {revote && state.candidates && (
         <p className="hint">
           Все живые голосуют; целями могут быть только лидеры первого тура:{' '}
+          {state.candidates.map((seat) => `№${seat}`).join(', ')}.
+        </p>
+      )}
+      {nominated && state.candidates && (
+        <p className="hint">
+          Все живые голосуют; целями могут быть только выставленные кандидаты:{' '}
           {state.candidates.map((seat) => `№${seat}`).join(', ')}.
         </p>
       )}

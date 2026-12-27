@@ -13,9 +13,11 @@ import type {
   ErrorPayload,
   GameStartedPayload,
   HostResumePayload,
+  HostRoomsPayload,
   HostVoteBallot,
   JoinedPayload,
   LeavePayload,
+  NominationsPayload,
   PhaseChangedPayload,
   ResumePlayerPayload,
   RoomCreatedPayload,
@@ -53,6 +55,9 @@ export interface LobbyRawSocket {
   ): void;
   emitHostCreate(ack: Ack<RoomCreatedPayload>): void;
   emitHostResume(ack: Ack<HostResumePayload>): void;
+  emitHostRooms?(tokens: string[], ack: Ack<HostRoomsPayload>): void;
+  emitHostAddBot?(nick: string | undefined, ack: Ack<RoomStatePayload>): void;
+  emitHostAbort?(ack: Ack<RoomStatePayload>): void;
   emitHostKick(playerId: string, ack: Ack<RoomStatePayload>): void;
   emitHostStart(ack: Ack<GameStartedPayload>): void;
   emitHostNewGame(ack: Ack<RoomStatePayload>): void;
@@ -71,6 +76,7 @@ export interface LobbyRawSocket {
     ack: Ack<VoteCastPayload>,
   ): void;
   emitVoteClose(roundNo: number, ack: Ack<VoteResultPayload>): void;
+  emitDayNominate?(targetSeats: number[], ack: Ack<NominationsPayload>): void;
   emitDayTimerStart(playerId: string | null, ack: Ack<DayTimerPayload | null>): void;
   emitDayTimerStop(ack: Ack<DayTimerPayload | null>): void;
   emitActionSubmit(
@@ -171,6 +177,15 @@ export function createSocketIoAdapter(url: string, token: string | null): LobbyR
     emitHostResume(ack): void {
       socket.emit('host:resume', ack);
     },
+    emitHostRooms(tokens, ack): void {
+      socket.emit('host:rooms', { tokens }, ack);
+    },
+    emitHostAddBot(nick, ack): void {
+      socket.emit('host:add_bot', nick === undefined ? {} : { nick }, ack);
+    },
+    emitHostAbort(ack): void {
+      socket.emit('host:abort', ack);
+    },
     emitHostKick(playerId, ack): void {
       socket.emit('host:kick', { playerId }, ack);
     },
@@ -200,6 +215,9 @@ export function createSocketIoAdapter(url: string, token: string | null): LobbyR
     },
     emitVoteClose(roundNo, ack): void {
       socket.emit('vote:close', { roundNo }, ack);
+    },
+    emitDayNominate(targetSeats, ack): void {
+      socket.emit('day:nominate', { targetSeats }, ack);
     },
     emitDayTimerStart(playerId, ack): void {
       socket.emit('day:timer:start', { playerId }, ack);
@@ -388,6 +406,30 @@ export class LobbySocket {
     return this.request((ack) => this.raw.emitHostResume(ack));
   }
 
+  hostRooms(tokens: string[]): Promise<AckResult<HostRoomsPayload>> {
+    const raw = this.raw;
+    if (!raw.emitHostRooms) {
+      return Promise.resolve({ ok: true, data: { rooms: [] } });
+    }
+    return this.request((ack) => raw.emitHostRooms!(tokens, ack));
+  }
+
+  hostAddBot(nick?: string): Promise<AckResult<RoomStatePayload>> {
+    const raw = this.raw;
+    if (!raw.emitHostAddBot) {
+      return Promise.resolve({ ok: false, error: offlineError('Добавление ботов недоступно') });
+    }
+    return this.request((ack) => raw.emitHostAddBot!(nick, ack));
+  }
+
+  hostAbort(): Promise<AckResult<RoomStatePayload>> {
+    const raw = this.raw;
+    if (!raw.emitHostAbort) {
+      return Promise.resolve({ ok: false, error: offlineError('Завершение игры недоступно') });
+    }
+    return this.request((ack) => raw.emitHostAbort!(ack));
+  }
+
   hostKick(playerId: string): Promise<AckResult<RoomStatePayload>> {
     return this.request((ack) => this.raw.emitHostKick(playerId, ack));
   }
@@ -435,6 +477,14 @@ export class LobbySocket {
 
   closeVote(roundNo: number): Promise<AckResult<VoteResultPayload>> {
     return this.request((ack) => this.raw.emitVoteClose(roundNo, ack));
+  }
+
+  dayNominate(targetSeats: number[]): Promise<AckResult<NominationsPayload>> {
+    const raw = this.raw;
+    if (!raw.emitDayNominate) {
+      return Promise.resolve({ ok: false, error: offlineError('Выставление кандидатов недоступно') });
+    }
+    return this.request((ack) => raw.emitDayNominate!(targetSeats, ack));
   }
 
   dayTimerStart(playerId: string | null = null): Promise<AckResult<DayTimerPayload | null>> {

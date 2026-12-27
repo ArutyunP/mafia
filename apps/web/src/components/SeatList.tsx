@@ -35,10 +35,17 @@ export function SeatList({ players, hostControls }: SeatListProps) {
         const confirming = pendingKick === player.id;
         return (
           <li key={player.id} className="seat-row">
-            <span className="seat-line">{formatSeat(player.seat, player.nick)}</span>
-            <span className={`seat-connection ${player.connected ? 'is-online' : 'is-offline'}`}>
+            <span className="seat-line">
+              {formatSeat(player.seat, player.nick)}
+              {player.isBot && <span aria-label="бот"> 🤖</span>}
+            </span>
+            <span
+              className={`seat-connection ${
+                player.isBot || player.connected ? 'is-online' : 'is-offline'
+              }`}
+            >
               <span className="dot" aria-hidden="true" />
-              {player.connected ? 'на связи' : 'отключён'}
+              {player.isBot ? 'бот' : player.connected ? 'на связи' : 'отключён'}
             </span>
             {hostControls && (
               <div className="seat-actions">

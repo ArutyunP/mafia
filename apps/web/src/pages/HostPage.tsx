@@ -3,16 +3,22 @@ import type {
   CardViewsPayload,
   Composition,
   DayTimerPayload,
+  DefensePayload,
   ErrorPayload,
   GameFinishedPayload,
   HostActionsStatePayload,
+  HostRoomSummary,
   HostVoteBallot,
+  LastWordPayload,
   MorningResultPayload,
   NightResultPayload,
+  NominationsPayload,
   PhaseChangedPayload,
   RoomStatePayload,
   Settings,
+  SpeechPayload,
   VoteResultPayload,
+  VoteSpeechPayload,
   VoteStatePayload,
 } from '../api/protocol';
 import { HostFinalPanel } from '../components/FinalPanels';
@@ -22,8 +28,15 @@ import { HostLobby } from '../components/HostLobby';
 import { SoundPanel } from '../components/SoundPanel';
 import { TopBar } from '../components/TopBar';
 import { NoticeBanner } from '../components/Banners';
+import { phaseLabel } from '../lib/phases';
 import { normalizeSettingsPatch } from '../lib/settings';
-import { clearHostToken, loadHostToken, saveHostToken } from '../lib/storage';
+import {
+  loadHostRooms,
+  loadHostToken,
+  rememberHostRoomCode,
+  removeHostRoom,
+  saveHostRoom,
+} from '../lib/storage';
 import { LobbySocket, type ConnectionStatus } from '../lib/socket';
 import { audioEngine } from '../lib/audio';
 import {
@@ -51,6 +64,7 @@ export function HostPage() {
   const [error, setError] = useState<ErrorPayload | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingComposition, setSavingComposition] = useState(false);
@@ -62,6 +76,14 @@ export function HostPage() {
   const [morning, setMorning] = useState<MorningResultPayload | null>(null);
   const [voteState, setVoteState] = useState<VoteStatePayload | null>(null);
   const [voteResult, setVoteResult] = useState<VoteResultPayload | null>(null);
+  const [voteSpeech, setVoteSpeech] = useState<VoteSpeechPayload | null>(null);
+  const [nominations, setNominations] = useState<NominationsPayload | null>(null);
+  const [defense, setDefense] = useState<DefensePayload | null>(null);
+  const [lastWord, setLastWord] = useState<LastWordPayload | null>(null);
+  const [speeches, setSpeeches] = useState<SpeechPayload[]>([]);
+  const [myRooms, setMyRooms] = useState<HostRoomSummary[]>([]);
+  const [abortBusy, setAbortBusy] = useState(false);
+  const [newRoomBusy, setNewRoomBusy] = useState(false);
   const [dayTimer, setDayTimer] = useState<DayTimerPayload | null>(null);
   const [finished, setFinished] = useState<GameFinishedPayload | null>(null);
   const [newGameBusy, setNewGameBusy] = useState(false);
@@ -69,6 +91,8 @@ export function HostPage() {
   const [cardBusy, setCardBusy] = useState(false);
   const [voteBusy, setVoteBusy] = useState(false);
   const [timerBusy, setTimerBusy] = useState(false);
+  /** Ссылка/QR от сервера: абсолютный LAN-адрес или относительный путь `/r/CODE`. */
+  const [joinUrlRaw, setJoinUrlRaw] = useState('');
 
   // Актуальная комната для обработчиков сокета без пересоздания подписок.
   const roomRef = useRef<RoomStatePayload | null>(null);
@@ -81,6 +105,53 @@ export function HostPage() {
     setRoom(payload);
     setPhase(payload.game ? 'started' : 'lobby');
   }, []);
+
+  /** Сброс экранов партии при переходе в другую комнату или новую партию. */
+  const resetRoomView = useCallback(() => {
+    setFinished(null);
+    setPhaseInfo(null);
+    setActions(null);
+    setNightResult(null);
+    setMorning(null);
+    setVoteState(null);
+    setVoteResult(null);
+    setVoteSpeech(null);
+    setNominations(null);
+    setDefense(null);
+    setLastWord(null);
+    setSpeeches([]);
+    setDayTimer(null);
+    setCardViews(null);
+    audioEngine.stopVoice();
+    audioEngine.stopMusic();
+  }, []);
+
+  /** Статусы комнат из списка «Мои комнаты» (§4.11.5). */
+  const refreshRooms = useCallback(
+    async (tokens?: string[]): Promise<void> => {
+      const stored = loadHostRooms();
+      const list = tokens ?? stored.map((item) => item.hostToken);
+      if (list.length === 0) {
+        setMyRooms([]);
+        return;
+      }
+      const connected = await socket.ensureConnected();
+      if (!connected) {
+        return;
+      }
+      const result = await socket.hostRooms(list);
+      if (!result.ok) {
+        return;
+      }
+      for (const room of result.data.rooms) {
+        if (room.code) {
+          rememberHostRoomCode(room.token, room.code);
+        }
+      }
+      setMyRooms(result.data.rooms.filter((room) => room.code !== ''));
+    },
+    [socket],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -103,6 +174,8 @@ export function HostPage() {
     const offStarted = socket.on('game:started', () => {
       if (!cancelled) {
         setFinished(null);
+        setLastWord(null);
+        setSpeeches([]);
         setPhase('started');
       }
     });
@@ -118,6 +191,11 @@ export function HostPage() {
       setMorning(null);
       setVoteState(null);
       setVoteResult(null);
+      setVoteSpeech(null);
+      setNominations(null);
+      setDefense(null);
+      setLastWord(null);
+      setSpeeches([]);
       setDayTimer(null);
       setCardViews(null);
       audioEngine.stopVoice();
@@ -126,7 +204,11 @@ export function HostPage() {
     const offPhase = socket.on('phase:changed', (payload) => {
       if (!cancelled) {
         setPhaseInfo(payload);
-        if (payload.phase === 'dealing' || payload.phase === 'night_intro') {
+        if (
+          payload.phase === 'dealing' ||
+          payload.phase === 'greeting' ||
+          payload.phase === 'night_intro'
+        ) {
           setNightResult(null);
           setMorning(null);
           setActions(null);
@@ -134,6 +216,18 @@ export function HostPage() {
         if (payload.phase !== 'vote') {
           setVoteState(null);
           setVoteResult(null);
+        }
+        if (payload.phase !== 'vote_speech') {
+          setVoteSpeech(null);
+        }
+        if (payload.phase !== 'day') {
+          setNominations(null);
+        }
+        if (payload.phase !== 'defense') {
+          setDefense(null);
+        }
+        if (payload.phase !== 'last_word') {
+          setLastWord(null);
         }
         if (payload.phase !== 'day') {
           setDayTimer(null);
@@ -197,18 +291,62 @@ export function HostPage() {
         audioEngine.playSequence(voteResultPhrases(payload), { gapMs: 120, duck: true });
       }
     });
+    const offVoteSpeech = socket.on('vote:speech', (payload) => {
+      if (!cancelled) {
+        setVoteSpeech(payload);
+        setPhaseInfo((current) =>
+          current && current.phase === 'vote_speech'
+            ? { ...current, deadlineAt: payload.deadlineAt }
+            : current,
+        );
+      }
+    });
+    const offNominations = socket.on('day:nominations', (payload) => {
+      if (!cancelled) {
+        setNominations(payload);
+      }
+    });
+    const offDefense = socket.on('day:defense', (payload) => {
+      if (!cancelled) {
+        setDefense(payload);
+        setPhaseInfo((current) =>
+          current && current.phase === 'defense'
+            ? { ...current, deadlineAt: payload.deadlineAt }
+            : current,
+        );
+      }
+    });
+    const offLastWord = socket.on('last_word', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setLastWord(payload);
+      setPhaseInfo((current) =>
+        current && current.phase === 'last_word'
+          ? { ...current, deadlineAt: payload.deadlineAt }
+          : current,
+      );
+    });
+    const offSpeech = socket.on('speech', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setSpeeches((current) => [...current, payload].slice(-20));
+      if (payload.phraseIds.length > 0) {
+        audioEngine.playSequence(payload.phraseIds, { gapMs: 120, duck: true });
+      }
+    });
     const offFinished = socket.on('game:finished', (payload) => {
       if (!cancelled) {
         setFinished(payload);
         setDayTimer(null);
+        setLastWord(null);
         audioEngine.playSequence(finalPhrases(payload.winner), { gapMs: 120 });
         audioEngine.playMusic('M3');
       }
     });
     const offAborted = socket.on('game:aborted', () => {
-      if (!cancelled) {
-        audioEngine.playPhrase('P20');
-      }
+      // P20 играет обработчик game:finished с winner='aborted'.
     });
     const offViews = socket.on('host:card_views', (payload) => {
       if (!cancelled) {
@@ -219,10 +357,6 @@ export function HostPage() {
     const boot = async (): Promise<void> => {
       socket.connect();
       const token = socket.getToken();
-      if (!token) {
-        setPhase('no-room');
-        return;
-      }
       const connected = await socket.ensureConnected();
       if (cancelled) {
         return;
@@ -232,18 +366,28 @@ export function HostPage() {
         setPhase('no-room');
         return;
       }
+      void refreshRooms();
+      if (!token) {
+        setPhase('no-room');
+        return;
+      }
       const result = await socket.hostResume();
       if (cancelled) {
         return;
       }
       if (result.ok) {
+        saveHostRoom(result.data.state.code, token);
+        setJoinUrlRaw(result.data.joinUrl);
         applyState(result.data.state);
+        void refreshRooms();
         return;
       }
-      clearHostToken();
+      removeHostRoom(token);
       socket.setToken(null);
       setPhase('no-room');
-      setNotice('Сохранённая сессия ведущего не найдена — создайте новую комнату.');
+      setNotice(
+        'Сохранённая сессия ведущего не найдена — выберите комнату из списка или создайте новую.',
+      );
     };
 
     void boot();
@@ -262,12 +406,17 @@ export function HostPage() {
       offMorning();
       offVoteState();
       offVoteResult();
+      offVoteSpeech();
+      offNominations();
+      offDefense();
+      offLastWord();
+      offSpeech();
       offFinished();
       offAborted();
       offViews();
       socket.dispose();
     };
-  }, [socket, applyState]);
+  }, [socket, applyState, refreshRooms]);
 
   const createRoom = async (): Promise<void> => {
     setCreating(true);
@@ -284,16 +433,105 @@ export function HostPage() {
         setError(result.error);
         return;
       }
-      saveHostToken(result.data.hostToken);
+      saveHostRoom(result.data.code, result.data.hostToken);
       socket.setToken(result.data.hostToken);
+      setJoinUrlRaw(result.data.joinUrl);
+      resetRoomView();
       const stateResult = await socket.requestState();
       if (stateResult.ok) {
         applyState(stateResult.data);
       } else {
         setError(stateResult.error);
       }
+      void refreshRooms();
     } finally {
       setCreating(false);
+    }
+  };
+
+  /** Переключение на одну из сохранённых комнат («Мои комнаты»). */
+  const switchRoom = async (token: string): Promise<void> => {
+    if (switching) {
+      return;
+    }
+    setSwitching(true);
+    setError(null);
+    setNotice(null);
+    resetRoomView();
+    socket.disconnect();
+    socket.setToken(token);
+    socket.connect();
+    const connected = await socket.ensureConnected();
+    if (!connected) {
+      setSwitching(false);
+      setError(OFFLINE);
+      return;
+    }
+    const result = await socket.hostResume();
+    if (result.ok) {
+      saveHostRoom(result.data.state.code, token);
+      setJoinUrlRaw(result.data.joinUrl);
+      applyState(result.data.state);
+    } else {
+      removeHostRoom(token);
+      setError(result.error);
+    }
+    setSwitching(false);
+    void refreshRooms();
+  };
+
+  const forgetRoom = (token: string): void => {
+    removeHostRoom(token);
+    setMyRooms((current) => current.filter((item) => item.token !== token));
+    if (socket.getToken() === token) {
+      socket.setToken(null);
+      setRoom(null);
+      setPhase('no-room');
+      setJoinUrlRaw('');
+      resetRoomView();
+    }
+  };
+
+  const addBot = async (): Promise<void> => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await socket.hostAddBot();
+    setBusy(false);
+    if (result.ok) {
+      applyState(result.data);
+    } else {
+      setError(result.error);
+    }
+  };
+
+  const abortGame = async (): Promise<void> => {
+    if (abortBusy) {
+      return;
+    }
+    setAbortBusy(true);
+    setError(null);
+    const result = await socket.hostAbort();
+    setAbortBusy(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    applyState(result.data);
+    void refreshRooms();
+  };
+
+  const createAndSwitch = async (): Promise<void> => {
+    if (newRoomBusy) {
+      return;
+    }
+    setNewRoomBusy(true);
+    try {
+      await createRoom();
+    } finally {
+      setNewRoomBusy(false);
     }
   };
 
@@ -532,8 +770,14 @@ export function HostPage() {
         }
       : null);
 
-  const joinUrl =
-    room && typeof window !== 'undefined'
+  // Сервер отдаёт абсолютный адрес с LAN-IP (или BASE_URL), чтобы телефоны в
+  // той же сети открывали комнату, а не localhost. Относительный путь
+  // достраиваем текущим origin (в тестах/без сети).
+  const joinUrl = joinUrlRaw
+    ? /^https?:\/\//i.test(joinUrlRaw)
+      ? joinUrlRaw
+      : `${typeof window !== 'undefined' ? window.location.origin : ''}${joinUrlRaw}`
+    : room && typeof window !== 'undefined'
       ? `${window.location.origin}/r/${room.code}`
       : '';
 
@@ -541,6 +785,17 @@ export function HostPage() {
   for (const player of room?.players ?? []) {
     seatNicks[player.seat] = player.nick;
   }
+
+  const roomStatusLabel = (entry: HostRoomSummary): string => {
+    if (entry.running) {
+      const phaseText = entry.phase ? phaseLabel(entry.phase) : 'идёт партия';
+      return `${phaseText}${entry.roundNo ? ` · круг ${entry.roundNo}` : ''}`;
+    }
+    if (entry.finished) {
+      return 'партия завершена';
+    }
+    return `лобби · игроков ${entry.players}`;
+  };
 
   return (
     <div className="app">
@@ -594,6 +849,44 @@ export function HostPage() {
               )}
               <p className="hint">Постоянной учётной записи нет: комната живёт 24 часа.</p>
             </section>
+
+            {myRooms.length > 0 && (
+              <section className="panel rooms-panel" aria-labelledby="my-rooms-title">
+                <div className="panel-head">
+                  <h2 id="my-rooms-title">Мои комнаты</h2>
+                  <span className="muted">сохранены в этом браузере</span>
+                </div>
+                <ul className="rooms-list">
+                  {myRooms.map((entry) => (
+                    <li key={entry.token} className="rooms-row">
+                      <span className="room-code-small">{entry.code}</span>
+                      <span className="rooms-status">{roomStatusLabel(entry)}</span>
+                      <span className="rooms-actions">
+                        <button
+                          type="button"
+                          className="button button-secondary button-small"
+                          disabled={switching}
+                          onClick={() => void switchRoom(entry.token)}
+                        >
+                          {switching ? 'Подключаем…' : 'Открыть'}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-quiet button-small"
+                          disabled={switching}
+                          onClick={() => forgetRoom(entry.token)}
+                        >
+                          Убрать из списка
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="hint">
+                  «Создать комнату» всегда открывает новую комнату; прежние остаются здесь.
+                </p>
+              </section>
+            )}
           </div>
         )}
 
@@ -612,6 +905,9 @@ export function HostPage() {
             onDismissNotice={() => setNotice(null)}
             onKick={(playerId) => void kick(playerId)}
             onMove={(playerId, direction) => void move(playerId, direction)}
+            onAddBot={() => void addBot()}
+            onNewRoom={() => void createAndSwitch()}
+            creatingRoom={newRoomBusy || creating}
             onSettingsChange={(patch) => void changeSettings(patch)}
             onCompositionSave={(composition) => void saveComposition(composition)}
             onStart={() => void startGame()}
@@ -633,10 +929,19 @@ export function HostPage() {
             morning={morning}
             voteState={voteState}
             voteResult={voteResult}
+            voteSpeech={voteSpeech}
+            nominations={nominations}
+            defense={defense}
+            lastWord={lastWord}
+            speeches={speeches}
             dayTimer={dayTimer}
             dayTimerSec={room.settings.dayTimerSec}
             seatNicks={seatNicks}
             timerBusy={timerBusy}
+            abortBusy={abortBusy}
+            newRoomBusy={newRoomBusy || creating}
+            onAbort={() => void abortGame()}
+            onNewRoom={() => void createAndSwitch()}
             advancing={advancing}
             cardBusy={cardBusy}
             voteBusy={voteBusy}
