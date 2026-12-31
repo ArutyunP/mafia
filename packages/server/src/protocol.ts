@@ -1,4 +1,13 @@
-import type { CheckAnswer, Composition, Phase, Role, Settings, SpeechKind, Winner } from '@mafia/core';
+import type {
+  BotProfile,
+  CheckAnswer,
+  Composition,
+  Phase,
+  Role,
+  Settings,
+  SpeechKind,
+  Winner,
+} from '@mafia/core';
 
 /** Коды ошибок протокола §4.4.2 (шаг 2 использует подмножество). */
 export type ServerErrorCode =
@@ -41,6 +50,8 @@ export interface PlayerView {
   connected: boolean;
   /** Встроенный бот: место занято серверным движком, сокета нет. */
   isBot: boolean;
+  /** Профиль бота (только для ботов, v0.16, Б-45). */
+  botProfile?: BotProfile;
 }
 
 export interface MeView {
@@ -192,7 +203,7 @@ export interface GameStartedPayload {
   roundNo: number;
   deadlineAt: number | null;
   composition: Composition;
-  players: Array<{ id: string; nick: string; seat: number; isBot: boolean }>;
+  players: Array<{ id: string; nick: string; seat: number; isBot: boolean; botProfile?: BotProfile }>;
 }
 
 /** Одна комната в списке «Мои комнаты» ведущего (§4.11.5). */
@@ -275,6 +286,19 @@ export interface HostActionEntry {
   answer: CheckAnswer | null;
 }
 
+/** Вид ночного действия в совете бота ведущему (v0.17, Б-47). */
+export type HostActionAdviceAction = 'shoot' | 'check' | 'heal';
+
+/** Рекомендация бота ведущему в `votingMode='host'` (v0.17, Б-46, Б-47). */
+export interface HostActionRecommendation {
+  playerId: string;
+  seat: number;
+  nick: string;
+  action: HostActionAdviceAction;
+  targetSeat: number | null;
+  text: string;
+}
+
 /** `host:actions_state` — прогресс подфазы, только ведущему (§4.4.2). */
 export interface HostActionsStatePayload {
   phaseId: string;
@@ -284,6 +308,10 @@ export interface HostActionsStatePayload {
   expected: HostActionEntry[];
   doneCount: number;
   waitingCount: number;
+  /** Живые места партии — для выбора цели ведущим (v0.17). */
+  aliveSeats?: number[];
+  /** Советы ботов в `votingMode='host'` (v0.17, Б-46). */
+  recommendations?: HostActionRecommendation[];
 }
 
 export interface NightVoteSummary {
@@ -534,7 +562,14 @@ export interface ClientToServerEvents {
   'host:create': (ack: Ack<RoomCreatedPayload>) => void;
   'host:resume': (ack: Ack<HostResumePayload>) => void;
   'host:rooms': (payload: { tokens: string[] }, ack: Ack<HostRoomsPayload>) => void;
-  'host:add_bot': (payload: { nick?: string } | undefined, ack: Ack<RoomStatePayload>) => void;
+  'host:add_bot': (
+    payload: { nick?: string; profile?: BotProfile } | undefined,
+    ack: Ack<RoomStatePayload>,
+  ) => void;
+  'host:set_bot_profile': (
+    payload: { playerId: string; profile: BotProfile },
+    ack: Ack<RoomStatePayload>,
+  ) => void;
   'host:abort': (ack: Ack<RoomStatePayload>) => void;
   'host:kick': (payload: { playerId: string }, ack: Ack<RoomStatePayload>) => void;
   'host:start': (ack: Ack<GameStartedPayload>) => void;
@@ -546,6 +581,10 @@ export interface ClientToServerEvents {
   ) => void;
   'host:reorder': (payload: { order: string[] }, ack: Ack<RoomStatePayload>) => void;
   'host:next': (ack: Ack<PhaseChangedPayload>) => void;
+  'host:override_action': (
+    payload: { phaseId: string; playerId: string; targetSeat: number | null },
+    ack: Ack<HostActionsStatePayload>,
+  ) => void;
   'host:vote_result': (
     payload: { roundNo: number; votes: HostVoteBallot[] },
     ack: Ack<VoteResultPayload>,

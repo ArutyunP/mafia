@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Эскизы карт ролей</title>
+<style>
+  body { margin: 0; background: #18231e; }
+  main { display: flex; flex-wrap: wrap; gap: 16px; }
+  img { display: block; width: 360px; height: 500px; }
+</style>
+<body>
+<main>
+  <img id="sheriff" src="study-sheriff.svg" alt="Эскиз шерифа">
+  <img id="doctor" src="study-doctor.svg" alt="Эскиз доктора">
+</main>
+<script>
+  const selected = new URLSearchParams(location.search).get('role');
+  if (selected === 'sheriff') document.getElementById('doctor').remove();
+  if (selected === 'doctor') document.getElementById('sheriff').remove();
+</script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карты ролей — просмотр</title>
+<style>
+  body { margin: 20px; background: #18231e; color: #f4e4c4; font: 16px Georgia, serif; }
+  .cards { display: flex; flex-wrap: wrap; gap: 16px; }
+  figure { margin: 0; }
+  img { display: block; width: min(40vw, 220px); height: auto; }
+  figcaption { padding: 8px 0; }
+</style>
+<body>
+<h1>Карты ролей</h1>
+<main class="cards"></main>
+<script>
+  const roles = [
+    ['card-back', 'Общая рубашка'],
+    ['civilian-man', 'Мирный · мужской'], ['civilian-woman', 'Мирный · женский'],
+    ['mafia-man', 'Мафия · мужской'], ['mafia-woman', 'Мафия · женский'],
+    ['don-man', 'Дон · мужской'], ['don-woman', 'Дон · женский'],
+    ['sheriff-man', 'Шериф · мужской'], ['sheriff-woman', 'Шериф · женский'],
+    ['doctor-man', 'Доктор · мужской'], ['doctor-woman', 'Доктор · женский']
+  ];
+  for (const [file, label] of roles) {
+    const figure = document.createElement('figure');
+    const img = document.createElement('img');
+    img.src = '../../apps/web/public/role-cards/' + file + '.svg';
+    img.alt = label;
+    const caption = document.createElement('figcaption');
+    caption.textContent = label;
+    figure.append(img, caption);
+    document.querySelector('main').append(figure);
+  }
+</script>
+</body>
+</html>

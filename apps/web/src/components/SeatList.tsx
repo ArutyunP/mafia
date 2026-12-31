@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { PlayerView } from '../api/protocol';
-import { formatSeat } from '../lib/format';
+import type { BotProfile, PlayerView } from '../api/protocol';
+import { BOT_PROFILE_LABELS, formatSeat } from '../lib/format';
 
 export interface HostSeatControls {
   busy: boolean;
   onKick: (playerId: string) => void;
   onMove: (playerId: string, direction: -1 | 1) => void;
+  /** Смена профиля бота в лобби (v0.16, Б-45). */
+  onBotProfile?: (playerId: string, profile: BotProfile) => void;
 }
 
 interface SeatListProps {
@@ -28,7 +30,7 @@ export function SeatList({ players, hostControls }: SeatListProps) {
   }
 
   return (
-    <ol className="seat-list">
+    <ol className={hostControls ? 'seat-list' : 'seat-list seat-list-readonly'}>
       {players.map((player, index) => {
         const isFirst = index === 0;
         const isLast = index === players.length - 1;
@@ -47,6 +49,30 @@ export function SeatList({ players, hostControls }: SeatListProps) {
               <span className="dot" aria-hidden="true" />
               {player.isBot ? 'бот' : player.connected ? 'на связи' : 'отключён'}
             </span>
+            {hostControls?.onBotProfile && player.isBot && (
+              <label className="seat-bot-profile">
+                <span className="visually-hidden">
+                  Профиль бота {formatSeat(player.seat, player.nick)}
+                </span>
+                <select
+                  aria-label={`Профиль бота ${formatSeat(player.seat, player.nick)}`}
+                  value={player.botProfile ?? 'analyst'}
+                  disabled={hostControls.busy}
+                  onChange={(event) =>
+                    hostControls.onBotProfile!(
+                      player.id,
+                      event.currentTarget.value as BotProfile,
+                    )
+                  }
+                >
+                  {(Object.keys(BOT_PROFILE_LABELS) as BotProfile[]).map((profile) => (
+                    <option key={profile} value={profile}>
+                      {BOT_PROFILE_LABELS[profile]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {hostControls && (
               <div className="seat-actions">
                 <button

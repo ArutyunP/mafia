@@ -146,6 +146,9 @@ export function createGame(input: CreateGameInput): GameState {
     seat: index + 1,
     role: deck[index]!,
     isBot: player.isBot === true,
+    ...(player.isBot === true
+      ? { botProfile: player.botProfile ?? 'analyst' }
+      : {}),
     alive: true,
     eliminatedAtRound: null,
     eliminatedCause: null,

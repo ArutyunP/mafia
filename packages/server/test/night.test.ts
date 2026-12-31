@@ -162,6 +162,8 @@ describe('ночные действия (шаг 4)', () => {
     }
 
     let phase = await closeActions(setup.lobby.host);
+    expect(phase.phase).toBe('don_check');
+    phase = await closeActions(setup.lobby.host);
     expect(phase.phase).toBe('sheriff_check');
     const sheriff = actorsByRole(setup, 'sheriff')[0]!;
     await unwrap(submitNightAction(sheriff.client, civilian));
@@ -238,7 +240,8 @@ describe('ночные действия (шаг 4)', () => {
   });
 
   it('без дона при равенстве голосов мафия промахивается', async () => {
-    const setup = await startGameWithRoles({ players: 8 });
+    const setup = await startGameWithRoles({ players: 8,
+      composition: { mafia: 2, don: 0, sheriff: 1, doctor: 1, civilian: 4 } });
     const mafia = mafiaActors(setup);
     expect(mafia).toHaveLength(2);
     const firstTarget = civilianSeat(setup);
@@ -282,12 +285,14 @@ describe('ночные действия (шаг 4)', () => {
       await unwrap(submitNightAction(actor.client, civilianSeat(setup)));
     }
 
+    const afterShot = await closeActions(setup.lobby.host);
+    expect(afterShot.phase).toBe('don_check');
     const optionsPromise = waitForEvent(
       sheriff.client,
       'action:options',
       (payload) => payload.phase === 'sheriff_check',
     );
-    await closeActions(setup.lobby.host); // mafia_shot → sheriff_check
+    await closeActions(setup.lobby.host); // don_check → sheriff_check
     const options = await optionsPromise;
     expect(options.seats).not.toContain(sheriff.seat);
 

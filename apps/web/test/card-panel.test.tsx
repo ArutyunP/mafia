@@ -29,7 +29,7 @@ function renderPanel(overrides: Partial<Parameters<typeof CardPanel>[0]> = {}) {
 describe('панель карты: повторы и разрешения', () => {
   it('первый показ доступен без запроса', () => {
     renderPanel({ views: 0 });
-    expect(screen.getByRole('button', { name: /удерживайте/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /нажмите, чтобы увидеть роль/i })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /попросить карту/i })).toBeNull();
   });
 
@@ -48,7 +48,7 @@ describe('панель карты: повторы и разрешения', () =
 
   it('после разрешения ведущего карту можно открыть повторно', () => {
     renderPanel({ granted: true });
-    expect(screen.getByRole('button', { name: /удерживайте/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /нажмите, чтобы увидеть роль/i })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /попросить карту/i })).toBeNull();
   });
 

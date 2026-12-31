@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="500" viewBox="0 0 360 500">
+<defs>
+ <radialGradient id="paper"><stop stop-color="#fff0c9"/><stop offset=".72" stop-color="#e5cfa1"/><stop offset="1" stop-color="#ad9068"/></radialGradient>
+ <linearGradient id="skin" x1="0" y1="0" x2=".9" y2=".7"><stop stop-color="#f1c69a"/><stop offset=".47" stop-color="#d89b72"/><stop offset="1" stop-color="#98634d"/></linearGradient>
+ <linearGradient id="coat" x2=".8" y2="1"><stop stop-color="#87917d"/><stop offset=".5" stop-color="#526554"/><stop offset="1" stop-color="#293b35"/></linearGradient>
+ <linearGradient id="white" x2=".8" y2="1"><stop stop-color="#f2dfb8"/><stop offset=".5" stop-color="#d3c39e"/><stop offset="1" stop-color="#8d927d"/></linearGradient>
+ <linearGradient id="hat" x2=".8" y2="1"><stop stop-color="#ab7650"/><stop offset=".5" stop-color="#81533c"/><stop offset="1" stop-color="#503b32"/></linearGradient>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".65" numOctaves="3" stitchTiles="stitch"/></filter>
+ <pattern id="lines" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 5 5 0" stroke="#302e27" stroke-opacity=".25" stroke-width=".7"/></pattern>
+ <clipPath id="art"><rect x="20" y="20" width="320" height="422" rx="140"/></clipPath>
+</defs>
+<rect x="1" y="1" width="358" height="498" rx="20" fill="#43594f" stroke="#283b33" stroke-width="2"/>
+<rect x="9" y="9" width="342" height="482" rx="15" fill="url(#paper)" stroke="#ad9b74" stroke-width="2"/>
+<g clip-path="url(#art)">
+ <rect x="20" y="20" width="320" height="422" fill="url(#paper)"/>
+ <ellipse cx="180" cy="249" rx="132" ry="175" fill="#b18e64" opacity=".16"/>
+ 
+  <path d="M24 445q8-76 48-106l65-39 76-2 63 38q47 28 60 109z" fill="url(#coat)" stroke="#45594f" stroke-width="3"/>
+  <path d="m137 295 42 42 33-42 12 25-43 44-54-42z" fill="#d0b486" stroke="#947650" stroke-width="2"/>
+  <path d="m126 310 52 37 40-38 10 17-49 47-63-46z" fill="#a27450" stroke="#72563d" stroke-width="3"/>
+  <path d="M46 401q17-44 43-56l25 56-10 44H25zm219-52q43 26 70 96h-66z" fill="url(#lines)"/>
+  <path d="m178 373 19 72" fill="none" stroke="#76583f" stroke-width="3"/>
+
+  
+  <path d="m142 254-9 51 43 37 40-39-13-51z" fill="url(#skin)" stroke="#91644a" stroke-width="3"/>
+  <path d="M108 160q-24-8-21 18 2 23 24 33m118-51q23-11 24 15 0 23-23 35" fill="#bd8361" stroke="#84593f" stroke-width="3"/>
+  <path d="M104 137q8-50 69-53 57 0 65 51l-9 85-21 47-32 25-38-23-30-51z" fill="url(#skin)" stroke="#84583f" stroke-width="3"/>
+  <path d="M103 166q-13-26-6-50 4-38 38-52 45-21 79 4 35 16 30 67l-9 30-9-42q-39 7-71-24-23 26-46 32z" fill="#514033" stroke="#594437" stroke-width="3"/>
+  <path d="M111 111q20-34 52-41m-40 41q24-26 45-33m26-9q24 12 35 39" fill="none" stroke="#c2a17b" stroke-width="3" opacity=".6"/>
+  <path d="M119 165q18-15 38-4m37-1q20-13 34 0" fill="none" stroke="#514033" stroke-width="8" stroke-linecap="round"/>
+  <path d="M120 178q16-11 34 0-16 10-34 0m75-1q17-11 31-1-14 10-31 1" fill="#ead1a4" stroke="#80583e" stroke-width="2"/>
+  <ellipse cx="142" cy="177" rx="4" ry="6" fill="#494b37"/><ellipse cx="212" cy="176" rx="4" ry="6" fill="#494b37"/>
+  <path d="M174 170q-4 28-17 44 0 13 19 14 16-2 19-13l-10-25" fill="url(#skin)" stroke="#956347" stroke-width="3"/>
+  <path d="M146 248q25 13 54-1m-48 15q21 12 42 0M118 203l17 11m-15-3 12 11m66-9 21-13" fill="none" stroke="#9d694e" stroke-width="2.5" stroke-linecap="round"/>
+  
+  
+  
+  
+  
+  
+  
+</g>
+<rect x="20" y="20" width="320" height="422" rx="140" fill="none" stroke="#9c815b" stroke-width="2"/>
+<path d="M12 445h336v43H12z" fill="#43594f"/>
+<text x="180" y="474" text-anchor="middle" fill="#f6e4be" font-family="Georgia,serif" font-weight="bold" font-size="23" letter-spacing="3">МИРНЫЙ</text>
+<rect x="3" y="3" width="354" height="494" rx="18" filter="url(#grain)" opacity=".09" pointer-events="none"/>
+</svg>

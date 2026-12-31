@@ -52,6 +52,7 @@ import { TopBar } from '../components/TopBar';
 import { audioEngine, type AudioSnapshot } from '../lib/audio';
 import {
   finalPhrases,
+  victoryMusic,
   morningPhrases,
   remotePhaseAudio,
   voteResultPhrases,
@@ -142,6 +143,7 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
   const [cardHint, setCardHint] = useState(() => shouldShowCardHint(browserStorage()));
   const codeRef = useRef(initialCode);
   const roomRef = useRef<RoomStatePayload | null>(null);
+  const audioPhaseRef = useRef<PhaseChangedPayload['phase'] | null>(null);
   const remoteRef = useRef(false);
   const cardRef = useRef<PlayerCardState | null>(null);
   const seatRef = useRef<number | null>(null);
@@ -284,16 +286,15 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
         const scenario = remotePhaseAudio(remoteRef.current, payload.phase, {
           roundNo: payload.roundNo,
           mafiaCount: roomRef.current?.compositionPreview.mafia ?? 1,
+          previousPhase: audioPhaseRef.current,
         });
+        audioPhaseRef.current = payload.phase;
         if (scenario !== null) {
           audioEngine.stopVoice();
+          if (scenario.music === null) audioEngine.stopMusic();
+          else if (scenario.music !== undefined) audioEngine.playMusic(scenario.music);
           if (scenario.phrases.length > 0) {
-            audioEngine.playSequence(scenario.phrases, { gapMs: 160 });
-          }
-          if (scenario.music === null) {
-            audioEngine.stopMusic();
-          } else if (scenario.music !== undefined) {
-            audioEngine.playMusic(scenario.music);
+            audioEngine.playSequence(scenario.phrases, { gapMs: scenario.gapMs ?? 160, duck: true });
           }
         }
       }
@@ -415,8 +416,8 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
         setFinished(payload);
         setLastWord(null);
         if (remoteRef.current) {
-          audioEngine.playSequence(finalPhrases(payload.winner), { gapMs: 120 });
-          audioEngine.playMusic('M3');
+          audioEngine.playMusic(victoryMusic(payload.winner));
+          audioEngine.playSequence(finalPhrases(payload.winner), { gapMs: 120, duck: true });
         }
       }
     });
@@ -918,6 +919,7 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
 
             <CardPanel
               role={role.role}
+              portraitSeed={`${room.game?.gameId ?? code}:${seat}`}
               roleName={role.roleName}
               seat={seat}
               nick={nick}

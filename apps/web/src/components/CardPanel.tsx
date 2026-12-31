@@ -16,6 +16,7 @@ interface CardPanelProps {
   denied: boolean;
   retryAfterMs: number;
   requesting: boolean;
+  portraitSeed?: string;
   onReveal: (holdMs: number) => Promise<boolean>;
   onRequest: () => void;
 }
@@ -36,6 +37,7 @@ export function CardPanel({
   denied,
   retryAfterMs,
   requesting,
+  portraitSeed,
   onReveal,
   onRequest,
 }: CardPanelProps) {
@@ -67,6 +69,7 @@ export function CardPanel({
         blockedHint={blockedHint}
         seat={seat}
         nick={nick}
+        portraitSeed={portraitSeed}
         onReveal={onReveal}
       />
 

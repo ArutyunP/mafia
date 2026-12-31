@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="wood" x2=".8" y2="1"><stop stop-color="#38261f"/><stop offset=".45" stop-color="#211712"/><stop offset="1" stop-color="#120f0d"/></linearGradient>
+    <radialGradient id="lamp"><stop stop-color="#9b663a" stop-opacity=".42"/><stop offset="1" stop-color="#342217" stop-opacity="0"/></radialGradient>
+    <linearGradient id="paper" x2=".8" y2="1"><stop stop-color="#b29a73"/><stop offset="1" stop-color="#715a40"/></linearGradient>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".035 .55" numOctaves="3" stitchTiles="stitch"/></filter>
+    <g id="card">
+      <rect x="4" y="7" width="154" height="230" rx="12" fill="#0e0a08" opacity=".6"/>
+      <rect width="154" height="230" rx="12" fill="url(#paper)" stroke="#604c36" stroke-width="3"/>
+      <rect x="8" y="8" width="138" height="214" rx="9" fill="none" stroke="#594833" stroke-width="2"/>
+      <path d="m77 38 46 77-46 77-46-77z" fill="none" stroke="#665039" stroke-width="2"/>
+      <circle cx="77" cy="115" r="28" fill="none" stroke="#665039" stroke-width="2"/>
+      <path d="m57 126 20-34 20 34z" fill="#665039" opacity=".7"/>
+    </g>
+  </defs>
+  <path d="M0 0h1600v1000H0z" fill="url(#wood)"/>
+  <path d="M0 0h1600v1000H0z" filter="url(#grain)" opacity=".13"/>
+  <ellipse cx="680" cy="250" rx="750" ry="550" fill="url(#lamp)"/>
+  <g transform="translate(-28 560) rotate(-24 77 115)"><use href="#card"/></g>
+  <g transform="translate(55 590) rotate(-10 77 115)"><use href="#card"/></g>
+  <g transform="translate(1390 70) rotate(18 77 115)"><use href="#card"/></g>
+  <g transform="translate(1480 40) rotate(29 77 115)"><use href="#card"/></g>
+  <path d="M0 0h1600v1000H0z" fill="#120d09" opacity=".22"/>
+</svg>

@@ -1,6 +1,9 @@
 import type { Role } from '../api/protocol';
 import { formatClock } from '../lib/format';
 import { AUTO_HIDE_MS, useHoldReveal } from '../lib/useHoldReveal';
+import { RoleCardBack } from './RoleCardBack';
+import { RoleGuide } from './RoleGuide';
+import { RolePortrait } from './RolePortrait';
 
 interface RoleCardProps {
   role: Role;
@@ -12,6 +15,7 @@ interface RoleCardProps {
   seat: number;
   nick: string;
   autoHideMs?: number;
+  portraitSeed?: string;
   onReveal: (holdMs: number) => Promise<boolean>;
 }
 
@@ -24,7 +28,7 @@ const ROLE_DESCRIPTIONS: Record<Role, string> = {
 };
 
 /**
- * Карта роли P-3: открывается удержанием, скрывается сама через 20 секунд.
+ * Карта роли открывается нажатием и скрывается через 10 секунд.
  * Водяной знак с ником, местом и временем мешает показать скриншот чужой карты.
  */
 export function RoleCard({
@@ -35,9 +39,10 @@ export function RoleCard({
   seat,
   nick,
   autoHideMs = AUTO_HIDE_MS,
+  portraitSeed = `${seat}:${nick}`,
   onReveal,
 }: RoleCardProps) {
-  const reveal = useHoldReveal({ enabled: canReveal, autoHideMs, onReveal });
+  const reveal = useHoldReveal({ enabled: canReveal, autoHideMs, onReveal, holdMs: 0 });
 
   return (
     <section className="panel role-card-panel" aria-labelledby="role-card-title">
@@ -46,14 +51,19 @@ export function RoleCard({
 
       {reveal.visible ? (
         <div className={`role-face role-face-${role}`} role="group" aria-label={`Ваша роль: ${roleName}`}>
+          <button type="button" className="role-reveal" onClick={reveal.hide}
+            aria-label={`Скрыть карту: ${roleName}`}>
+            <RolePortrait role={role} seed={portraitSeed} />
+            <span className="role-hold role-reveal-back" aria-hidden="true">
+              <RoleCardBack seat={seat} nick={nick} />
+            </span>
+          </button>
           <p className="role-name">{roleName}</p>
           <p className="role-description">{ROLE_DESCRIPTIONS[role]}</p>
           <p className="role-watermark">
             {nick} · №{seat} · {formatClock(reveal.viewedAt)}
           </p>
-          <button type="button" className="button button-secondary" onClick={reveal.hide}>
-            Скрыть карту
-          </button>
+          <RoleGuide role={role} />
         </div>
       ) : (
         <>
@@ -61,19 +71,17 @@ export function RoleCard({
             type="button"
             className={`role-hold${reveal.pressing ? ' is-pressing' : ''}`}
             disabled={!canReveal}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              reveal.start();
-            }}
-            onPointerUp={reveal.cancel}
-            onPointerLeave={reveal.cancel}
-            onPointerCancel={reveal.cancel}
+            aria-label="Нажмите, чтобы увидеть роль"
+            onClick={reveal.start}
             onContextMenu={(event) => event.preventDefault()}
           >
-            {reveal.pressing ? 'Держите…' : 'Удерживайте, чтобы увидеть роль'}
+            <RoleCardBack seat={seat} nick={nick} />
           </button>
           {canReveal ? (
-            <p className="hint">Не показывайте экран соседям: карта скроется сама через 20 секунд.</p>
+            <>
+              <p className="hint center">Нажмите на карту, чтобы раскрыть свою роль.</p>
+              <p className="hint">Карта скроется через 10 секунд или при повторном нажатии.</p>
+            </>
           ) : (
             blockedHint && <p className="hint hint-warn">{blockedHint}</p>
           )}

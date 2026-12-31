@@ -51,6 +51,50 @@ describe('боты в интерфейсе', () => {
     expect(screen.getByText('2. Бот 1')).toBeTruthy();
   });
 
+  it('ведущий видит профиль бота и может сменить его из списка мест (v0.16, Б-45)', () => {
+    const bots: PlayerView[] = [
+      { id: 'a', nick: 'Аня', seat: 1, connected: true },
+      {
+        id: 'b',
+        nick: 'Бот 1',
+        seat: 2,
+        connected: true,
+        isBot: true,
+        botProfile: 'novice',
+      },
+    ];
+    const onBotProfile = vi.fn();
+    const { container } = render(
+      <SeatList
+        players={bots}
+        hostControls={{ busy: false, onKick: vi.fn(), onMove: vi.fn(), onBotProfile }}
+      />,
+    );
+    const select = screen.getByLabelText('Профиль бота 2. Бот 1') as HTMLSelectElement;
+    expect(select.value).toBe('novice');
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      'Новичок',
+      'Аналитик',
+      'Агрессор',
+    ]);
+    // У человека селектора профиля нет.
+    expect(screen.queryByLabelText('Профиль бота 1. Аня')).toBeNull();
+    expect(container.querySelectorAll('.seat-bot-profile')).toHaveLength(1);
+
+    fireEvent.change(select, { target: { value: 'aggressor' } });
+    expect(onBotProfile).toHaveBeenCalledWith('b', 'aggressor');
+  });
+
+  it('без обработчика профиля (игровой экран) список мест не показывает селектор', () => {
+    render(
+      <SeatList
+        players={[{ id: 'b', nick: 'Бот 1', seat: 1, connected: true, isBot: true }]}
+        hostControls={{ busy: false, onKick: vi.fn(), onMove: vi.fn() }}
+      />,
+    );
+    expect(screen.queryByLabelText(/Профиль бота/)).toBeNull();
+  });
+
   it('лента реплик показывает номер, ник и текст', () => {
     render(<SpeechFeed speeches={[speech()]} />);
     expect(screen.getByText('Лента реплик')).toBeTruthy();

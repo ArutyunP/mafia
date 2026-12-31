@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import ffmpegPath from 'ffmpeg-static';
 import { encodeWav, renderMusic, type MusicSpec } from '../audio/music.ts';
+import { fileMusicArgs, musicLoudnessFilter } from '../audio/file-music.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const MEDIA = join(ROOT, 'media');
@@ -226,15 +227,20 @@ function buildMusic(data: PhrasesFile): Manifest['music'] {
     const spec: MusicSpec = { id, ...raw };
     log(`Музыка ${spec.id} «${spec.title}»: ${spec.seconds} с`);
     const wav = join(srcDir, `${spec.file}.wav`);
-    writeFileSync(wav, encodeWav(renderMusic(spec)));
+    if (spec.generator === 'file') {
+      if (!spec.source) throw new Error(`Нет исходника для ${id}`);
+      ffmpeg([...fileMusicArgs(spec, join(ROOT, spec.source)), '-ar', '48000', '-ac', '2', wav]);
+    } else {
+      writeFileSync(wav, encodeWav(renderMusic(spec)));
+    }
     const outBase = join(MEDIA, 'music', spec.file);
     mkdirSync(dirname(outBase), { recursive: true });
-    const loudnorm = 'loudnorm=I=-21:TP=-1.5:LRA=11';
+    const loudnorm = musicLoudnessFilter(spec);
     ffmpeg(['-i', wav, '-af', loudnorm, '-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '2', `${outBase}.ogg`]);
     ffmpeg(['-i', wav, '-af', loudnorm, '-c:a', 'aac', '-b:a', '96k', '-ar', '48000', '-ac', '2', `${outBase}.m4a`]);
     result[spec.id] = {
       title: spec.title,
-      loop: spec.generator !== 'final',
+      loop: spec.loop ?? spec.generator !== 'final',
       seconds: spec.seconds,
       file: `music/${spec.file}.m4a`,
       ogg: `music/${spec.file}.ogg`,

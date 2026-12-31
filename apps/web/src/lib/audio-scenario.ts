@@ -10,55 +10,71 @@ export interface PhaseAudio {
   phrases: string[];
   /** undefined — музыку не трогать, null — остановить, id — включить (§4.6.4). */
   music: string | null | undefined;
+  gapMs?: number;
 }
 
 export interface PhaseAudioContext {
   roundNo: number;
   mafiaCount: number;
+  previousPhase?: Phase | null;
+}
+
+export function victoryMusic(winner: 'city' | 'mafia' | 'aborted'): string {
+  return winner === 'city' ? 'M18' : winner === 'mafia' ? 'M19' : 'M3';
 }
 
 /** Фразы и музыка на входе в подфазу. */
 export function phaseAudio(phase: Phase, context: PhaseAudioContext): PhaseAudio {
+  const sleepPhrase: Partial<Record<Phase, string>> = {
+    mafia_shot: 'P67', don_check: 'P68', sheriff_check: 'P69', doctor_heal: 'P70',
+  };
+  const sleep = context.previousPhase ? sleepPhrase[context.previousPhase] : undefined;
+  const wakes: Partial<Record<Phase, string>> = {
+    don_check: 'P05', sheriff_check: 'P06', doctor_heal: 'P07', night_resolve: '',
+  };
+  const wake = wakes[phase];
+  if (sleep && context.previousPhase !== phase && wake !== undefined) {
+    const music = phase === 'sheriff_check' ? 'M10' : phase === 'doctor_heal' ? 'M13' : 'M14';
+    return { phrases: wake ? [sleep, wake] : [sleep], music, ...(wake ? { gapMs: 6000 } : {}) };
+  }
   switch (phase) {
     case 'dealing':
-      return { phrases: ['P01'], music: null };
+      return { phrases: ['P01'], music: 'M15' };
     case 'greeting':
-      return { phrases: ['P23'], music: null };
+      return { phrases: ['P23'], music: undefined };
     case 'night_intro':
-      return { phrases: ['P02'], music: 'M1' };
+      return { phrases: ['P02'], music: 'M14' };
     case 'mafia_meet':
       // P03 только в первую ночь и только если мафии хотя бы двое (§4.1.9).
       return {
         phrases: context.roundNo === 1 && context.mafiaCount >= 2 ? ['P03'] : [],
-        music: 'M1',
+        music: 'M12',
       };
     case 'mafia_shot':
-      return { phrases: ['P04'], music: 'M1' };
+      return { phrases: ['P04'], music: 'M14' };
     case 'don_check':
-      return { phrases: ['P05'], music: 'M1' };
+      return { phrases: ['P05'], music: 'M14' };
     case 'sheriff_check':
-      return { phrases: ['P06'], music: 'M1' };
+      return { phrases: ['P06'], music: 'M10' };
     case 'doctor_heal':
-      return { phrases: ['P07'], music: 'M1' };
+      return { phrases: ['P07'], music: 'M13' };
     case 'night_resolve':
-      return { phrases: [], music: 'M1' };
+      return { phrases: [], music: 'M14' };
     case 'morning':
       return { phrases: ['P08'], music: null };
     case 'day':
-      return { phrases: ['P11'], music: null };
+      return { phrases: ['P11'], music: 'M16' };
     case 'defense':
       // Оправдания выставленных кандидатов: без новой фразы, музыка заканчивается.
       return { phrases: [], music: undefined };
     case 'vote':
-      return { phrases: ['P13'], music: 'M2' };
+      return { phrases: ['P13'], music: 'M11' };
     case 'vote_speech':
-      // Оправдательные речи кандидатов: музыка голосования продолжается, фразу объявляет vote:result.
-      return { phrases: [], music: undefined };
+      return { phrases: [], music: 'M11' };
     case 'last_word':
-      // Последнее слово: музыка голосования продолжается, реплики ботов озвучиваются по speech.
-      return { phrases: [], music: undefined };
+      return { phrases: [], music: 'M17' };
     case 'finished':
-      return { phrases: [], music: 'M3' };
+      return { phrases: [], music: undefined };
     default:
       return { phrases: [], music: undefined };
   }

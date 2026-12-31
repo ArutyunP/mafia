@@ -39,7 +39,14 @@ export function newGame(options: TestGameOptions = {}): GameState {
     players: testPlayers(options.n ?? 8),
     // Исторические сценарии ядра написаны под голосование ведущего; тесты app задают режим явно.
     settings: { votingMode: 'host', ...options.settings },
-    composition: options.composition,
+    // Старые сценарии голосования и ночи используют два места обычной мафии.
+    composition: options.composition ?? (
+      (options.n ?? 8) === 8
+        ? { mafia: 2, don: 0, sheriff: 1, doctor: 1, civilian: 4 }
+        : options.n === 9
+          ? { mafia: 3, don: 1, sheriff: 1, doctor: 1, civilian: 4 }
+          : undefined
+    ),
     seed: options.seed ?? 7,
   });
 }

@@ -13,11 +13,12 @@ export interface CompositionRow {
   ratio: number;
 }
 
-/** Формула §4.2.1: M = ⌊N/3⌋, дон при M ≥ 3, шериф при N ≥ 6, доктор всегда. */
+/** Поле mafia включает дона. Шериф и дон появляются с 8 игроков. */
 export function defaultComposition(n: number): Composition {
-  const mafia = Math.floor(n / 3);
-  const don = mafia >= 3 ? 1 : 0;
-  const sheriff = n >= 6 ? 1 : 0;
+  const regularMafia = n >= 16 ? 3 : n >= 12 ? 2 : 1;
+  const don = n >= 8 ? 1 : 0;
+  const mafia = regularMafia + don;
+  const sheriff = n >= 8 ? 1 : 0;
   const doctor = 1;
   const civilian = n - mafia - sheriff - doctor;
   return { mafia, don, sheriff, doctor, civilian };

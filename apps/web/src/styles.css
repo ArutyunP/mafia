@@ -1574,3 +1574,302 @@ a {
 .banner-hint { background: rgba(255, 196, 0, 0.16); border: 1px solid rgba(255, 196, 0, 0.5); }
 .host-danger-zone { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1); }
 .host-last-word { margin-top: 12px; }
+/* Disclosure sections */
+.disclosure-panel > summary,
+.sound-controls > summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 700;
+  padding: 10px 4px;
+  min-height: var(--touch);
+}
+.disclosure-panel[open] > summary { margin-bottom: 8px; }
+.sound-controls[open] > .field { margin-top: 10px; }
+
+@media (max-width: 480px) {
+  .page {
+    padding-top: 10px;
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+  .stack { gap: 10px; }
+  .panel { padding: 12px; gap: 10px; }
+  .topbar { min-height: 48px; }
+  .button-small, .banner-close { min-height: var(--touch); }
+  .banner-close { min-width: var(--touch); }
+  .seat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .seat-button { min-height: 56px; }
+  .phase-timer { font-size: 1.15rem; }
+  .phase-name, .night-action-panel h2, .vote-cast-panel h2 {
+    font-size: 1.35rem;
+  }
+  .mobile-action-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+  .mobile-action-bar .action-accepted { margin: 0; }
+  .host-vote-list li { flex-wrap: wrap; }
+  .host-vote-choice, .host-vote-choice select { width: 100%; min-width: 0; }
+  .final-role, .views-row { min-width: 0; }
+  .disclosure-panel > summary { padding-inline: 8px; }
+}
+@media (max-width: 359px) {
+  .seat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.room-qr-disclosure { align-self: center; }
+.room-qr-disclosure .disclosure-panel > summary { text-align: center; }
+@media (min-width: 560px) {
+  .room-qr-disclosure { order: 2; align-self: flex-start; }
+}
+@media (max-width: 480px) {
+  .room-qr-disclosure { width: 100%; }
+  .seat-list-readonly {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+  }
+  .seat-list-readonly .seat-row {
+    flex-direction: column;
+    align-items: flex-start;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+  }
+  .seat-list-readonly .seat-line { flex: none; max-width: 100%; }
+  .seat-list-readonly .seat-row:last-child { border-bottom: 1px solid var(--border); }
+  .seat-actions { width: 100%; }
+}
+
+/* Shared card back; role styling is applied only after reveal. */
+.role-hold {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 240px;
+  border: 1px solid #88744e;
+  background: linear-gradient(145deg, #22212a, #101014);
+  box-shadow: inset 0 0 0 5px #16151b, inset 0 0 0 6px #756345;
+  padding: 24px;
+  color: var(--text);
+  touch-action: none;
+}
+.role-hold:active:not(:disabled), .role-hold.is-pressing {
+  background: linear-gradient(145deg, #22212a, #101014);
+  border-color: #b69a62;
+}
+.card-emblem { width: 94px; height: 94px; color: #b69a62; }
+.role-face { animation: card-appear 240ms ease-out; }
+.role-guide { width: 100%; }
+.role-guide > button { width: 100%; }
+.role-guide-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  text-align: left;
+}
+.role-guide-content h3 { font-size: 1rem; }
+.role-guide-content ul { padding-left: 20px; }
+@keyframes card-appear {
+  from { opacity: 0; transform: perspective(700px) rotateY(-12deg); }
+  to { opacity: 1; transform: perspective(700px) rotateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .role-face { animation: none; }
+}
+
+.role-portrait {
+  display: block;
+  width: min(100%, 300px);
+  height: auto;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .35);
+}
+
+/* Shared illustrated role card back */
+.role-hold,
+.role-hold:active:not(:disabled),
+.role-hold.is-pressing {
+  position: relative;
+  display: flex;
+  width: min(100%, 300px);
+  aspect-ratio: 360 / 500;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 12% 8% 7%;
+  gap: 8px;
+  border: 0;
+  border-radius: 16px;
+  background: url('/role-cards/card-back.svg') center / 100% 100% no-repeat;
+  box-shadow: 0 8px 20px rgba(0,0,0,.35);
+  color: #594831;
+  opacity: 1;
+}
+.role-hold:disabled { opacity: .7; }
+.card-back-heading {
+  font: bold clamp(1rem, 5vw, 1.35rem) Georgia, serif;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+.role-hold .card-emblem {
+  width: 32%;
+  height: auto;
+  color: #78623e;
+}
+.card-back-player {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  font-family: Georgia, serif;
+  line-height: 1.2;
+}
+.card-back-player strong {
+  font-size: clamp(1.2rem, 5vw, 1.65rem);
+  overflow-wrap: anywhere;
+}
+.role-hold > span:last-child {
+  position: absolute;
+  bottom: 2.5%;
+  left: 5%;
+  width: 90%;
+  color: #f6e4be;
+  font-size: clamp(.65rem, 3vw, .8rem);
+  line-height: 1.2;
+}
+.role-face .role-portrait {
+  width: min(100%, 300px);
+  height: auto;
+  aspect-ratio: 360 / 500;
+  animation: card-turn 300ms ease-out;
+}
+@keyframes card-turn {
+  from { transform: perspective(800px) rotateY(85deg); opacity: .4; }
+  to { transform: perspective(800px) rotateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .role-face .role-portrait { animation: none; }
+}
+
+.role-hold .card-back-heading {
+  position: absolute;
+  top: 18%;
+  left: 10%;
+  width: 80%;
+}
+.role-hold .card-emblem { margin-top: 5%; }
+.role-hold .card-back-player {
+  position: absolute;
+  bottom: 2.8%;
+  left: 5%;
+  width: 90%;
+  gap: 1px;
+  color: #f6e4be;
+  font-size: clamp(.65rem, 3vw, .8rem);
+}
+.role-hold .card-back-player strong {
+  font-size: clamp(.9rem, 4vw, 1.25rem);
+}
+
+/* Site backdrops */
+html[data-backdrop="city"] .app {
+  background: linear-gradient(rgba(8,10,14,.46), rgba(8,10,14,.72)),
+    url('/backdrops/city-noir.svg') center / cover fixed;
+}
+html[data-backdrop="table"] .app {
+  background: linear-gradient(rgba(14,10,8,.42), rgba(14,10,8,.72)),
+    url('/backdrops/card-table.svg') center / cover fixed;
+}
+.topbar-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.backdrop-select { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8rem; }
+.backdrop-select select {
+  min-height: 36px;
+  max-width: 145px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+@media (max-width: 480px) {
+  .topbar { gap: 4px; }
+  .topbar-actions { gap: 5px; }
+  .backdrop-select > span { display: none; }
+  .backdrop-select select { max-width: 110px; min-height: 44px; font-size: .75rem; }
+  html[data-backdrop="city"] .app { background-position: center, left center; background-attachment: scroll, fixed; }
+  html[data-backdrop="table"] .app { background-position: center, right center; background-attachment: scroll, fixed; }
+}
+
+/* @>D8;L 1>B0 2 A?8A:5 <5AB (v0.16, -45) */
+.seat-bot-profile select {
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+/* v0.17: host advice (bots recommend, host decides) */
+.host-action-advice {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.host-action-advice h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+.host-advice-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.host-advice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.host-advice-text {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.host-advice-target select {
+  max-width: 180px;
+}
+
+.role-face .role-portrait { aspect-ratio: auto; }
+
+.role-hold { color: #f2d599; }
+.role-hold .card-emblem { color: #f2d599; }
+.role-face .role-portrait { aspect-ratio: auto; animation: card-lift 420ms ease-out; }
+@keyframes card-lift { from { transform: translateY(12px) scale(.96); opacity: .3; } to { transform: translateY(0) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .role-face .role-portrait { animation: none; } }
+
+.role-reveal { position: relative; width: min(100%, 300px); animation: card-lift 420ms ease-out; }
+.role-reveal .role-portrait { width: 100%; animation: none; }
+.role-reveal .role-reveal-back { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; animation: back-away 420ms ease-in forwards; }
+@keyframes back-away { 0%, 20% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .role-reveal { animation: none; } .role-reveal .role-reveal-back { display: none; } }
+
+button.role-reveal { display: block; padding: 0; border: 0; background: none; cursor: pointer; color: inherit; }
+
+.role-hold .card-back-player { font-size: clamp(.85rem, 4vw, 1rem); }
+.role-hold .card-back-player strong { font-size: clamp(1.3rem, 6vw, 1.75rem); }

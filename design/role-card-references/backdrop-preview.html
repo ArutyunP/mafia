@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Подложки сайта</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #111; }
+  img { display: block; width: 800px; height: 500px; }
+</style>
+<body>
+<img id="backdrop" alt="Подложка сайта">
+<script>
+  const city = new URLSearchParams(location.search).get('style') === 'city';
+  document.getElementById('backdrop').src = '../../apps/web/public/backdrops/' + (city ? 'city-noir.svg' : 'card-table.svg');
+</script>
+</body>
+</html>

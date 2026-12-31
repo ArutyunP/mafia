@@ -1,4 +1,5 @@
 node_modules/
+tools/audio-deps/
 dist/
 coverage/
 .env
@@ -17,3 +18,8 @@ latest_silero_models.yml
 data/
 backups/
 caddy/
+# Промежуточные материалы дизайна и сборки для VPS (не входят в репозиторий).
+design/blender-preview/
+design/blender-lift-preview/
+apps/web/public/portrait-preview/
+deploy/*.zip

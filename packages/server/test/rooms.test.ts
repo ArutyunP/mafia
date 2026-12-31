@@ -42,6 +42,26 @@ function addBot(client: TestClient, nick?: string): Promise<AckResult<RoomStateP
   return client.timeout(5000).emitWithAck('host:add_bot', nick === undefined ? undefined : { nick });
 }
 
+function addBotWithProfile(
+  client: TestClient,
+  profile: string,
+): Promise<AckResult<RoomStatePayload>> {
+  return client.timeout(5000).emitWithAck('host:add_bot', {
+    profile: profile as 'novice' | 'analyst' | 'aggressor',
+  });
+}
+
+function setBotProfile(
+  client: TestClient,
+  playerId: string,
+  profile: string,
+): Promise<AckResult<RoomStatePayload>> {
+  return client.timeout(5000).emitWithAck('host:set_bot_profile', {
+    playerId,
+    profile: profile as 'novice' | 'analyst' | 'aggressor',
+  });
+}
+
 function hostRooms(client: TestClient, tokens: string[]): Promise<AckResult<HostRoomsPayload>> {
   return client.timeout(5000).emitWithAck('host:rooms', { tokens });
 }
@@ -93,6 +113,60 @@ describe('Боты в лобби', () => {
       expect.objectContaining({ nick: 'Робот', isBot: true }),
       expect.objectContaining({ nick: 'Гость', isBot: false }),
     ]);
+  });
+
+  it('профиль бота: по умолчанию аналитик, задаётся при добавлении, меняется ведущим (v0.16, Б-45)', async () => {
+    server = await startTestServer();
+    const host = await connectClient(server.url);
+    sockets.push(host);
+    const created = await unwrap(createRoom(host));
+
+    const def = await unwrap(addBot(host));
+    expect(def.players[0]).toMatchObject({ isBot: true, botProfile: 'analyst' });
+    const novice = await unwrap(addBotWithProfile(host, 'novice'));
+    expect(novice.players[1]).toMatchObject({ isBot: true, botProfile: 'novice' });
+    const changed = await unwrap(
+      setBotProfile(host, def.players[0]!.id, 'aggressor'),
+    );
+    expect(changed.players[0]).toMatchObject({ botProfile: 'aggressor' });
+
+    await expectError(setBotProfile(host, def.players[0]!.id, 'nope'), 'E_SETTINGS_INVALID');
+    await expectError(addBotWithProfile(host, 'nope'), 'E_SETTINGS_INVALID');
+    await expectError(
+      setBotProfile(host, 'no-such-player', 'aggressor'),
+      'E_NOT_FOUND',
+    );
+
+    // Профиль задаётся только боту: игроку-человеку — E_FORBIDDEN.
+    const guest = await connectClient(server.url);
+    sockets.push(guest);
+    const joined = await unwrap(joinRoom(guest, created.code, 'Гость'));
+    const human = joined.state.players.find((player) => !player.isBot)!;
+    expect(human.botProfile).toBeUndefined();
+    await expectError(setBotProfile(host, human.id, 'novice'), 'E_FORBIDDEN');
+  });
+
+  it('профили ботов сохраняются в game:started и меняются только в лобби', async () => {
+    server = await startTestServer();
+    const host = await connectClient(server.url);
+    sockets.push(host);
+    await unwrap(createRoom(host));
+    for (let index = 0; index < 4; index += 1) {
+      await unwrap(addBot(host));
+    }
+    await unwrap(addBotWithProfile(host, 'novice'));
+    const started = await unwrap(startGame(host));
+    expect(started.players.every((player) => player.isBot)).toBe(true);
+    expect(started.players.map((player) => player.botProfile)).toEqual([
+      'analyst',
+      'analyst',
+      'analyst',
+      'analyst',
+      'novice',
+    ]);
+
+    const bot = started.players[0]!;
+    await expectError(setBotProfile(host, bot.id, 'aggressor'), 'E_GAME_STARTED');
   });
 });
 
@@ -245,6 +319,10 @@ describe('Встроенные боты играют партию', () => {
     phase = await unwrap(hostNext(host));
     expect(phase.phase).toBe('day');
     phase = await unwrap(hostNext(host));
+    // Боты выставляют кандидатов (Б-20, Б-24): день переходит в оправдания, затем в голосование.
+    for (let guard = 0; guard < 10 && phase.phase !== 'vote'; guard += 1) {
+      phase = await unwrap(hostNext(host));
+    }
     expect(phase.phase).toBe('vote');
 
     const hostEvents = collectEvents(host);

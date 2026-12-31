@@ -1,7 +1,7 @@
 {
-  "version": "1.97448fda",
-  "hash": "97448fdaeb739b38e79e0ebd63d491eee631886c4dd4a3e2c293e77ec22ce87c",
-  "generatedAt": "2026-12-27T20:19:21.560Z",
+  "version": "1.1e853b6f",
+  "hash": "1e853b6f6432af847f8df3b8f7bdb237c657ce3e1b74c9f3d0479645e41fe6ea",
+  "generatedAt": "2026-12-28T22:14:44.535Z",
   "engine": {
     "name": "silero",
     "model": "v4_ru",
@@ -314,6 +314,278 @@
       "durationMs": 1342,
       "bytes": 35848,
       "hash": "9a35c20416f38bad208474749aae6a56f83a68770098793043efad6979247542"
+    },
+    "P37": {
+      "text": "Ночью убили игрока",
+      "file": "phrases/p37_night_killed.m4a",
+      "ogg": "phrases/p37_night_killed.ogg",
+      "durationMs": 1130,
+      "bytes": 30048,
+      "hash": "9c32d848f53194c7b42765b429d4a2b9cde8df4c7a46e02050e5297f4eaaedea"
+    },
+    "P38": {
+      "text": "Жаль, он был мирным.",
+      "file": "phrases/p38_pity_civilian.m4a",
+      "ogg": "phrases/p38_pity_civilian.ogg",
+      "durationMs": 1324,
+      "bytes": 34448,
+      "hash": "752d1d6ec047a9b4a2c655402ffeb6d81b2a9051a01c1a7331741ba90320257f"
+    },
+    "P39": {
+      "text": "Повезло, что не меня.",
+      "file": "phrases/p39_lucky_not_me.m4a",
+      "ogg": "phrases/p39_lucky_not_me.ogg",
+      "durationMs": 1055,
+      "bytes": 28292,
+      "hash": "27e669dc192d005b84d549ca1fa88c638894fadd3fed3a37862612eefa186a78"
+    },
+    "P40": {
+      "text": "Ночью никто не погиб. Это подозрительно.",
+      "file": "phrases/p40_quiet_night.m4a",
+      "ogg": "phrases/p40_quiet_night.ogg",
+      "durationMs": 2407,
+      "bytes": 66792,
+      "hash": "8c3638d8e65e21f8fce523b6f962557164d25f0684e7c1b086a30245dc79603a"
+    },
+    "P41": {
+      "text": "Я подозреваю игрока",
+      "file": "phrases/p41_suspect_player.m4a",
+      "ogg": "phrases/p41_suspect_player.ogg",
+      "durationMs": 1124,
+      "bytes": 30900,
+      "hash": "38431a391b9f878cd3b50818de3f97f663b801dfa029df0af23acf19d614f34c"
+    },
+    "P42": {
+      "text": "Мне кажется, он мафия.",
+      "file": "phrases/p42_seems_mafia.m4a",
+      "ogg": "phrases/p42_seems_mafia.ogg",
+      "durationMs": 1145,
+      "bytes": 29811,
+      "hash": "3dcf0984b61cfba8b4c833bf09002e51a10490a0ce3c7f9461770f9c206e7c35"
+    },
+    "P43": {
+      "text": "Не трогайте игрока",
+      "file": "phrases/p43_dont_touch.m4a",
+      "ogg": "phrases/p43_dont_touch.ogg",
+      "durationMs": 969,
+      "bytes": 27192,
+      "hash": "960d6b9e11992ed2a49f9a0a6dd437460dbe7e23299c644d9e0ad9d15f207098"
+    },
+    "P44": {
+      "text": "Он не мафия.",
+      "file": "phrases/p44_not_mafia.m4a",
+      "ogg": "phrases/p44_not_mafia.ogg",
+      "durationMs": 740,
+      "bytes": 20137,
+      "hash": "ecdfc770b18509b74f6a96dee1716160b6e1ad357912931f9861ad12139b972b"
+    },
+    "P45": {
+      "text": "Я верю, что он шериф.",
+      "file": "phrases/p45_believe_sheriff.m4a",
+      "ogg": "phrases/p45_believe_sheriff.ogg",
+      "durationMs": 1160,
+      "bytes": 31097,
+      "hash": "2b602ec44dfd7decf2b5a769ff8a537e4fedca4c34b8e2d09d538f55df9df4c5"
+    },
+    "P46": {
+      "text": "Я верю, что он доктор.",
+      "file": "phrases/p46_believe_doctor.m4a",
+      "ogg": "phrases/p46_believe_doctor.ogg",
+      "durationMs": 1163,
+      "bytes": 32042,
+      "hash": "d1739010994bb8ce298524f98e0b4b036fe7ecaaf32ab8415677c6fee5cbc50b"
+    },
+    "P47": {
+      "text": "Я шериф. Этой ночью я проверил игрока",
+      "file": "phrases/p47_sheriff_checked_tonight.m4a",
+      "ogg": "phrases/p47_sheriff_checked_tonight.ogg",
+      "durationMs": 2266,
+      "bytes": 61854,
+      "hash": "5e9d34c5d6223388908ce834b2f581b84ed53277feb45db2bb3138c0830bc48b"
+    },
+    "P48": {
+      "text": "Кроме того, я проверил игрока",
+      "file": "phrases/p48_also_checked.m4a",
+      "ogg": "phrases/p48_also_checked.ogg",
+      "durationMs": 1475,
+      "bytes": 39269,
+      "hash": "1bbfc3f55bb193113af20dbc8b9349ff39776aa592eb5ae2b95159472a9026f4"
+    },
+    "P49": {
+      "text": "Он мафия.",
+      "file": "phrases/p49_he_is_mafia.m4a",
+      "ogg": "phrases/p49_he_is_mafia.ogg",
+      "durationMs": 654,
+      "bytes": 17785,
+      "hash": "c6d74aaa1a36d6e3e951bc273f270763cc368944f5c9fe147bedd73b4635af88"
+    },
+    "P50": {
+      "text": "Этот игрок — мирный.",
+      "file": "phrases/p50_this_player_civilian.m4a",
+      "ogg": "phrases/p50_this_player_civilian.ogg",
+      "durationMs": 1221,
+      "bytes": 33692,
+      "hash": "75dbb440aa435d871a72aa0e16aadb6c1a6e2d4b9353dbe3434f66a754018e54"
+    },
+    "P51": {
+      "text": "Я шериф этого города.",
+      "file": "phrases/p51_sheriff_of_city.m4a",
+      "ogg": "phrases/p51_sheriff_of_city.ogg",
+      "durationMs": 1259,
+      "bytes": 34191,
+      "hash": "da77f2ec716e36bb962ba3b1738505359129a528036f0c6593e0598f54880f90"
+    },
+    "P52": {
+      "text": "Я доктор этого города.",
+      "file": "phrases/p52_doctor_of_city.m4a",
+      "ogg": "phrases/p52_doctor_of_city.ogg",
+      "durationMs": 1228,
+      "bytes": 33778,
+      "hash": "defbe171d92a7ababeadbbe79c47a5e72d93771645506bd8f970585630810ff6"
+    },
+    "P53": {
+      "text": "Я ошибся. На самом деле я доктор.",
+      "file": "phrases/p53_actually_doctor.m4a",
+      "ogg": "phrases/p53_actually_doctor.ogg",
+      "durationMs": 2137,
+      "bytes": 56950,
+      "hash": "0b00c3826af9706aed0987d10768dd206b6ecb6e217fc5390df9ff2875afe32a"
+    },
+    "P54": {
+      "text": "Я ошибся. На самом деле я шериф.",
+      "file": "phrases/p54_actually_sheriff.m4a",
+      "ogg": "phrases/p54_actually_sheriff.ogg",
+      "durationMs": 2170,
+      "bytes": 57271,
+      "hash": "18de38318302b036de38860eb66d2cfe6a79f4fffcad4a6a7d2b593f8d52e96c"
+    },
+    "P55": {
+      "text": "Я ошибся. На самом деле я обычный мирный житель.",
+      "file": "phrases/p55_actually_civilian.m4a",
+      "ogg": "phrases/p55_actually_civilian.ogg",
+      "durationMs": 2852,
+      "bytes": 74097,
+      "hash": "f6a2f670c12e8f5db118e25af3a4f8c3ddeff1c39e000baa1bcd0a74d189391c"
+    },
+    "P56": {
+      "text": "Я простой мирный житель.",
+      "file": "phrases/p56_simple_civilian.m4a",
+      "ogg": "phrases/p56_simple_civilian.ogg",
+      "durationMs": 1269,
+      "bytes": 34783,
+      "hash": "6b19ef1d6124aaa7868446f91b8dcf0e80e0540198d266912c428527417273b7"
+    },
+    "P57": {
+      "text": "Этой ночью убили игрока",
+      "file": "phrases/p57_killed_tonight.m4a",
+      "ogg": "phrases/p57_killed_tonight.ogg",
+      "durationMs": 1303,
+      "bytes": 36400,
+      "hash": "5f72c7f530629f44aef9840a52832318ab830fa06ade6c5de7cfdd9389a20947"
+    },
+    "P58": {
+      "text": "Жаль, он был мирным жителем.",
+      "file": "phrases/p58_pity_civilian_resident.m4a",
+      "ogg": "phrases/p58_pity_civilian_resident.ogg",
+      "durationMs": 1761,
+      "bytes": 44873,
+      "hash": "cf8b7215639eb2ebe7bce9742cb5779a331117eb2e06420fa3a9cde3e93766bb"
+    },
+    "P59": {
+      "text": "Хорошо, что не меня.",
+      "file": "phrases/p59_good_not_me.m4a",
+      "ogg": "phrases/p59_good_not_me.ogg",
+      "durationMs": 1013,
+      "bytes": 27726,
+      "hash": "a3022da4575c454884eda25c0c788724b3352af07fe838b91c35eade0db005be"
+    },
+    "P60": {
+      "text": "Ночью никто не погиб. Странно.",
+      "file": "phrases/p60_quiet_strange.m4a",
+      "ogg": "phrases/p60_quiet_strange.ogg",
+      "durationMs": 1963,
+      "bytes": 54851,
+      "hash": "5a57c2696a754a41b888fd0ef2caa76f83e6ea1b59c15b3f95fb2e674c33d03f"
+    },
+    "P61": {
+      "text": "Мне не нравится игрок",
+      "file": "phrases/p61_dont_like_player.m4a",
+      "ogg": "phrases/p61_dont_like_player.ogg",
+      "durationMs": 987,
+      "bytes": 27259,
+      "hash": "9a5c6813093b94ac3d07424d932923f7284ac88e80d4e0bb77ffaa642825b32e"
+    },
+    "P62": {
+      "text": "По-моему, он мафия.",
+      "file": "phrases/p62_in_my_opinion_mafia.m4a",
+      "ogg": "phrases/p62_in_my_opinion_mafia.ogg",
+      "durationMs": 1078,
+      "bytes": 28188,
+      "hash": "9c428c09b052d0048f598ee4d732faf30aa4ae7fd002dd0d09a5278159eb7463"
+    },
+    "P63": {
+      "text": "Не нужно трогать игрока",
+      "file": "phrases/p63_no_need_to_touch.m4a",
+      "ogg": "phrases/p63_no_need_to_touch.ogg",
+      "durationMs": 1205,
+      "bytes": 33775,
+      "hash": "36454cb45af91268138ba2ba6dd96a4980866c87b86b934befb855297c276cca"
+    },
+    "P64": {
+      "text": "Он точно не мафия.",
+      "file": "phrases/p64_definitely_not_mafia.m4a",
+      "ogg": "phrases/p64_definitely_not_mafia.ogg",
+      "durationMs": 1097,
+      "bytes": 29657,
+      "hash": "ff3115da3b7d12292e0cd5b0710cee32124fa04a6cbdf85b45fa80f5bfc6e9d8"
+    },
+    "P65": {
+      "text": "Я верю, что он настоящий шериф.",
+      "file": "phrases/p65_believe_real_sheriff.m4a",
+      "ogg": "phrases/p65_believe_real_sheriff.ogg",
+      "durationMs": 1691,
+      "bytes": 44157,
+      "hash": "db6a5818f08a4b43be9c7c1f62bcc55bea6455b7b050f11a64b0bd3bbeebfb2c"
+    },
+    "P66": {
+      "text": "Я верю, что он настоящий доктор.",
+      "file": "phrases/p66_believe_real_doctor.m4a",
+      "ogg": "phrases/p66_believe_real_doctor.ogg",
+      "durationMs": 1687,
+      "bytes": 45400,
+      "hash": "296f73840cfd1959d2f99caa9b65e299886a8e081dfc8837d0da8067ede2542c"
+    },
+    "P67": {
+      "text": "Мафия сделала свой выбор. Мафия засыпает.",
+      "file": "phrases/p67_mafia_sleep.m4a",
+      "ogg": "phrases/p67_mafia_sleep.ogg",
+      "durationMs": 2601,
+      "bytes": 67423,
+      "hash": "65c548811fe419785e453715fa108e89b3b93ce9b6ed5ddf8675dd63ada0af7c"
+    },
+    "P68": {
+      "text": "Дон засыпает.",
+      "file": "phrases/p68_don_sleep.m4a",
+      "ogg": "phrases/p68_don_sleep.ogg",
+      "durationMs": 879,
+      "bytes": 24304,
+      "hash": "3a738abd0f4fad64fdbf7b3f4f917c3f10ef4414a56d05b616d28d6443a89cfe"
+    },
+    "P69": {
+      "text": "Шериф засыпает.",
+      "file": "phrases/p69_sheriff_sleep.m4a",
+      "ogg": "phrases/p69_sheriff_sleep.ogg",
+      "durationMs": 907,
+      "bytes": 24630,
+      "hash": "bdcf2d7de7036279db27ca7cc65f8bea61021b6d007edf12084ece188fd3b832"
+    },
+    "P70": {
+      "text": "Доктор засыпает.",
+      "file": "phrases/p70_doctor_sleep.m4a",
+      "ogg": "phrases/p70_doctor_sleep.ogg",
+      "durationMs": 996,
+      "bytes": 27325,
+      "hash": "e51af416b38229675ad3ff40fce8ad65b2a3e04138f9c7656b98dba4c26e6c7a"
     }
   },
   "numbers": {
@@ -508,6 +780,106 @@
       "durationMs": 36000,
       "bytes": 921329,
       "hash": "cae6a50ec1493c5bd5623c4e0c448cc203385fbb3540ecab8411a9a2784da0dc"
+    },
+    "M10": {
+      "title": "Ночь — шериф",
+      "loop": true,
+      "seconds": 43.5,
+      "file": "music/m10_sheriff.m4a",
+      "ogg": "music/m10_sheriff.ogg",
+      "durationMs": 43500,
+      "bytes": 1054478,
+      "hash": "cd53fc5e3285112a7003c4e51a687343e3ec9440fb65f5b90d774b21e87a14f8"
+    },
+    "M11": {
+      "title": "Голосование",
+      "loop": true,
+      "seconds": 33.5,
+      "file": "music/m11_vote.m4a",
+      "ogg": "music/m11_vote.ogg",
+      "durationMs": 33500,
+      "bytes": 832254,
+      "hash": "2c3ed65347cf0c2c7d5de11f02d0253c247d9f8eb87edf1fc0947018374affc4"
+    },
+    "M12": {
+      "title": "Знакомство мафии",
+      "loop": true,
+      "seconds": 23.5,
+      "file": "music/m12_meet.m4a",
+      "ogg": "music/m12_meet.ogg",
+      "durationMs": 23500,
+      "bytes": 565859,
+      "hash": "99eb7b2ff275811274b351dae116d534a40e7113c2a9899e6f8a3d34fb2c9247"
+    },
+    "M13": {
+      "title": "Ход доктора",
+      "loop": true,
+      "seconds": 18.5,
+      "file": "music/m13_doctor.m4a",
+      "ogg": "music/m13_doctor.ogg",
+      "durationMs": 18500,
+      "bytes": 451810,
+      "hash": "5a9eef273fc047d28686cec988f7ca843afa3c6747b22425dbe3519847560ecd"
+    },
+    "M14": {
+      "title": "Ход мафии",
+      "loop": true,
+      "seconds": 13.5,
+      "file": "music/m14_mafia.m4a",
+      "ogg": "music/m14_mafia.ogg",
+      "durationMs": 13500,
+      "bytes": 320799,
+      "hash": "18bb7f8695f22fb9eff9260e26e24c901825b4a000eb387fb232f9273527a189"
+    },
+    "M15": {
+      "title": "Начало игры",
+      "loop": false,
+      "seconds": 15,
+      "file": "music/m15_intro.m4a",
+      "ogg": "music/m15_intro.ogg",
+      "durationMs": 15000,
+      "bytes": 355166,
+      "hash": "04496b9cff970756e870c1f2589ba833bcdc51f1ce1e319e56438d07bf194872"
+    },
+    "M16": {
+      "title": "День — тихо",
+      "loop": true,
+      "seconds": 43.5,
+      "file": "music/m16_day.m4a",
+      "ogg": "music/m16_day.ogg",
+      "durationMs": 43500,
+      "bytes": 1053077,
+      "hash": "f6b81892bc3b7fc1a1e13f06f9c51a2474fa3b2460e520fb0ed981ab513ca7d8"
+    },
+    "M17": {
+      "title": "Последнее слово — тихо",
+      "loop": true,
+      "seconds": 18.5,
+      "file": "music/m17_last_word.m4a",
+      "ogg": "music/m17_last_word.ogg",
+      "durationMs": 18500,
+      "bytes": 450523,
+      "hash": "f5a7abe982d51f8ab014ae7a0e8ab0a135a9ea57d46713193ae3f39b482a167c"
+    },
+    "M18": {
+      "title": "Победа города",
+      "loop": false,
+      "seconds": 20,
+      "file": "music/m18_city_win.m4a",
+      "ogg": "music/m18_city_win.ogg",
+      "durationMs": 20000,
+      "bytes": 502451,
+      "hash": "1293042ad55f819cdbd35b6841d07b3f48dd352e58c524c9c188cfc72060fa9f"
+    },
+    "M19": {
+      "title": "Победа мафии",
+      "loop": false,
+      "seconds": 20,
+      "file": "music/m19_mafia_win.m4a",
+      "ogg": "music/m19_mafia_win.ogg",
+      "durationMs": 20000,
+      "bytes": 482661,
+      "hash": "4152e3f5e95f78c1955ff449dc42c4aecb35ec8ff5877039ee973f4757922aca"
     }
   }
 }

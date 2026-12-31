@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isVisibleTo } from '../src/index';
+import { isVisibleTo, nightSequence } from '../src/index';
 import {
   advanceTo,
   applyOk,
@@ -13,6 +13,21 @@ import {
   seatOfId,
 } from './helpers';
 import type { GameState } from '../src/index';
+
+describe('Порядок ночи', () => {
+  it('сохраняет подфазы дона, шерифа и доктора после их выбытия', () => {
+    const state = newGame({ n: 9 });
+    const before = nightSequence(state);
+    const after = nightSequence({
+      ...state,
+      players: state.players.map((player) =>
+        ['don', 'sheriff', 'doctor'].includes(player.role) ? { ...player, alive: false } : player,
+      ),
+    });
+    expect(before).toEqual(expect.arrayContaining(['don_check', 'sheriff_check', 'doctor_heal']));
+    expect(after).toEqual(before);
+  });
+});
 
 function shotByMafia(state: GameState, targetId: string): GameState {
   let current = state;

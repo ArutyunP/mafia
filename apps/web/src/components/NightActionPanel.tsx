@@ -91,20 +91,22 @@ export function NightActionPanel({
 
       {selectedSeat === null && <p className="hint">Нажмите номер игрока, чтобы выбрать цель.</p>}
 
-      {accepted ? (
-        <p className="action-accepted" role="status">
-          Выбор принят: №{acceptedSeat}. Можно изменить до конца подфазы.
-        </p>
-      ) : (
-        <button
-          type="button"
-          className="button button-primary button-large"
-          onClick={onSubmit}
-          disabled={selectedSeat === null || busy}
-        >
-          {busy ? 'Отправляем…' : 'Подтвердить'}
-        </button>
-      )}
+      <div className="mobile-action-bar">
+        {accepted ? (
+          <p className="action-accepted" role="status">
+            Выбор принят: №{acceptedSeat}. Можно изменить до конца подфазы.
+          </p>
+        ) : (
+          <button
+            type="button"
+            className="button button-primary button-large"
+            onClick={onSubmit}
+            disabled={selectedSeat === null || busy}
+          >
+            {busy ? 'Отправляем…' : 'Подтвердить'}
+          </button>
+        )}
+      </div>
     </section>
   );
 }

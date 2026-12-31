@@ -3,9 +3,11 @@ import {
   createGame,
   defaultComposition,
   DomainError,
+  isBotProfile,
   isMafiaRole,
   roleLabel,
   validateComposition,
+  type BotProfile,
   type Composition,
   type GameState,
   type Phase,
@@ -282,13 +284,14 @@ export class LobbyService {
    * `host:add_bot` (§4.11.1): бот занимает свободное место в лобби.
    * Токен генерируется случайным и недоступен игрокам; сокета у бота нет.
    */
-  addBot(roomId: string, rawNick?: string): PlayerRow {
+  addBot(roomId: string, rawNick?: string, rawProfile?: BotProfile | string): PlayerRow {
     const room = this.requireOpenRoom(roomId);
     this.requireLobby(room.id);
     const players = this.options.playerRepo.listActive(room.id);
     if (players.length >= MAX_PLAYERS) {
       throw new ServerError('E_ROOM_FULL', 'В комнате уже 20 игроков');
     }
+    const botProfile = rawProfile === undefined ? 'analyst' : this.validateBotProfile(rawProfile);
     const existing = new Set(players.map((player) => player.nick.toLowerCase()));
     let nick: string;
     if (rawNick !== undefined) {
@@ -312,7 +315,37 @@ export class LobbyService {
       tokenHash: hashToken(createToken()),
       joinedAt: this.now(),
       isBot: true,
+      botProfile,
     });
+  }
+
+  /**
+   * `host:set_bot_profile` (v0.16, Б-45): ведущий меняет профиль бота в лобби.
+   * Профиль человека изменить нельзя; после старта партии — `E_GAME_STARTED`.
+   */
+  setBotProfile(roomId: string, playerId: string, rawProfile: unknown): PlayerRow {
+    const room = this.requireOpenRoom(roomId);
+    this.requireLobby(room.id);
+    const player = this.options.playerRepo.findActiveById(room.id, playerId);
+    if (!player) {
+      throw new ServerError('E_NOT_FOUND', 'Игрок не найден в комнате');
+    }
+    if (player.is_bot !== 1) {
+      throw new ServerError('E_FORBIDDEN', 'Профиль задаётся только для бота');
+    }
+    const botProfile = this.validateBotProfile(rawProfile);
+    this.options.playerRepo.updateBotProfile(player.id, botProfile);
+    return { ...player, bot_profile: botProfile };
+  }
+
+  private validateBotProfile(rawProfile: unknown): BotProfile {
+    if (!isBotProfile(rawProfile)) {
+      throw new ServerError(
+        'E_SETTINGS_INVALID',
+        'Профиль бота: novice, analyst или aggressor',
+      );
+    }
+    return rawProfile;
   }
 
   /** `host:rooms` (§4.11.5): сводка по комнатам из локального списка браузера. */
@@ -486,6 +519,7 @@ export class LobbyService {
           id: player.id,
           nick: player.nick,
           isBot: player.is_bot === 1,
+          ...(player.is_bot === 1 ? { botProfile: player.bot_profile ?? 'analyst' } : {}),
         })),
         settings: settingsPart(settings),
         composition,
@@ -513,6 +547,7 @@ export class LobbyService {
         nick: player.nick,
         seat: player.seat,
         isBot: player.isBot,
+        ...(player.isBot ? { botProfile: player.botProfile ?? 'analyst' } : {}),
       })),
     };
 
@@ -581,6 +616,7 @@ export class LobbyService {
         seat: player.seat,
         connected: player.is_bot === 1 ? true : this.isConnected(player.id),
         isBot: player.is_bot === 1,
+        ...(player.is_bot === 1 ? { botProfile: player.bot_profile ?? 'analyst' } : {}),
       })),
       me,
       game: gameInfo,

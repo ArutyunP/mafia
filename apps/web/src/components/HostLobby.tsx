@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Composition, ErrorPayload, RoomStatePayload, Settings } from '../api/protocol';
+import type {
+  BotProfile,
+  Composition,
+  ErrorPayload,
+  RoomStatePayload,
+  Settings,
+} from '../api/protocol';
 import { freeSeats, playerCountHint } from '../lib/format';
 import { CompositionEditor } from './CompositionEditor';
 import { ErrorBanner, NoticeBanner } from './Banners';
 import { HistoryPanel } from './HistoryPanel';
 import { QrCode } from './QrCode';
+import { ResponsiveDisclosure } from './ResponsiveDisclosure';
 import { SeatList } from './SeatList';
 import { SettingsPanel } from './SettingsPanel';
 import { StartBar } from './StartBar';
@@ -20,6 +27,8 @@ interface HostLobbyProps {
   onKick: (playerId: string) => void;
   onMove: (playerId: string, direction: -1 | 1) => void;
   onAddBot?: () => void;
+  /** Смена профиля бота в лобби (v0.16, Б-45). */
+  onBotProfile?: (playerId: string, profile: BotProfile) => void;
   onNewRoom?: () => void;
   creatingRoom?: boolean;
   onSettingsChange: (patch: Partial<Settings>) => void;
@@ -43,6 +52,7 @@ export function HostLobby({
   onKick,
   onMove,
   onAddBot,
+  onBotProfile,
   onNewRoom,
   creatingRoom = false,
   onSettingsChange,
@@ -85,6 +95,16 @@ export function HostLobby({
     }
   };
 
+  const shareLink = async (): Promise<void> => {
+    try {
+      await navigator.share({ title: 'Комната «Мафия»', text: `Код комнаты: ${state.code}`, url: joinUrl });
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'AbortError')) {
+        await copyLink();
+      }
+    }
+  };
+
   const total = state.players.length;
   const online = state.players.filter((player) => player.connected).length;
   const hint = playerCountHint(total);
@@ -115,6 +135,11 @@ export function HostLobby({
             <button type="button" className="button button-secondary" onClick={() => void copyLink()}>
               {copied ? 'Скопировано' : 'Копировать ссылку'}
             </button>
+            {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+              <button type="button" className="button button-primary" onClick={() => void shareLink()}>
+                Поделиться комнатой
+              </button>
+            )}
             {copyFailed && (
               <p className="field-error" role="alert">
                 Не удалось скопировать — ссылка выделена, скопируйте вручную.
@@ -131,9 +156,13 @@ export function HostLobby({
               </p>
             )}
           </div>
-          <div className="qr-block">
-            <QrCode value={joinUrl} />
-            <p className="muted center">Наведите камеру телефона</p>
+          <div className="room-qr-disclosure">
+            <ResponsiveDisclosure title="QR-код">
+              <div className="qr-block">
+                <QrCode value={joinUrl} />
+                <p className="muted center">Наведите камеру телефона</p>
+              </div>
+            </ResponsiveDisclosure>
           </div>
         </div>
       </section>
@@ -145,7 +174,7 @@ export function HostLobby({
         </div>
         <SeatList
           players={state.players}
-          hostControls={{ busy, onKick, onMove }}
+          hostControls={{ busy, onKick, onMove, onBotProfile }}
         />
         <div className="seat-list-actions">
           {onAddBot && (
@@ -172,20 +201,24 @@ export function HostLobby({
         <p className="hint">Стрелками меняйте порядок мест; номера пересчитаются 1..N.</p>
       </section>
 
-      <SettingsPanel
-        settings={state.settings}
-        saving={savingSettings}
-        disabled={busy}
-        onChange={onSettingsChange}
-      />
+      <ResponsiveDisclosure title="Настройки комнаты">
+        <SettingsPanel
+          settings={state.settings}
+          saving={savingSettings}
+          disabled={busy}
+          onChange={onSettingsChange}
+        />
+      </ResponsiveDisclosure>
 
-      <CompositionEditor
-        playerCount={total}
-        composition={state.compositionPreview}
-        saving={savingComposition}
-        disabled={busy}
-        onSave={onCompositionSave}
-      />
+      <ResponsiveDisclosure title="Состав ролей">
+        <CompositionEditor
+          playerCount={total}
+          composition={state.compositionPreview}
+          saving={savingComposition}
+          disabled={busy}
+          onSave={onCompositionSave}
+        />
+      </ResponsiveDisclosure>
 
       <StartBar
         playerCount={total}
@@ -195,7 +228,9 @@ export function HostLobby({
         onStart={onStart}
       />
 
-      <HistoryPanel code={state.code} />
+      <ResponsiveDisclosure title="История партий">
+        <HistoryPanel code={state.code} />
+      </ResponsiveDisclosure>
     </div>
   );
 }

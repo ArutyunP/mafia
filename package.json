@@ -11,6 +11,7 @@
     "build": "pnpm -r build",
     "media:build": "node tools/tts/generate.ts",
     "media:check": "node tools/tts/generate.ts --check",
+    "simulate": "pnpm --filter @mafia/server build && node packages/server/dist/cli/simulate.js",
     "backup": "node tools/backup/backup.mjs",
     "icons:build": "node tools/pwa/make-icons.mjs"
   },

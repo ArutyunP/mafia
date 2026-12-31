@@ -25,7 +25,7 @@ export const DEFAULT_DURATIONS_MS: Record<Phase, number> = {
   don_check: 25000,
   sheriff_check: 30000,
   doctor_heal: 30000,
-  night_resolve: 1000,
+  night_resolve: 7000,
 };
 
 export function isNightPhase(phase: Phase): phase is NightPhase {
@@ -34,7 +34,8 @@ export function isNightPhase(phase: Phase): phase is NightPhase {
 
 /**
  * Активные подфазы текущей ночи по порядку §4.1.3.
- * Подфазы выбывших ролей пропускаются целиком; знакомство — только ночь 1 и мафия ≥ 2.
+ * Подфазы ролей из исходного состава сохраняются после выбытия игрока.
+ * Знакомство — только ночь 1 и мафия ≥ 2.
  */
 export function nightSequence(state: GameState): NightPhase[] {
   const sequence: NightPhase[] = ['night_intro'];
@@ -42,13 +43,13 @@ export function nightSequence(state: GameState): NightPhase[] {
     sequence.push('mafia_meet');
   }
   sequence.push('mafia_shot');
-  if (state.players.some((player) => player.alive && player.role === 'don')) {
+  if (state.players.some((player) => player.role === 'don')) {
     sequence.push('don_check');
   }
-  if (state.players.some((player) => player.alive && player.role === 'sheriff')) {
+  if (state.players.some((player) => player.role === 'sheriff')) {
     sequence.push('sheriff_check');
   }
-  if (state.players.some((player) => player.alive && player.role === 'doctor')) {
+  if (state.players.some((player) => player.role === 'doctor')) {
     sequence.push('doctor_heal');
   }
   sequence.push('night_resolve');

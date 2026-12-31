@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { audioEngine, type AudioSnapshot } from '../lib/audio';
 
 /** Подписка на состояние звука; экземпляр общий на страницу. */
@@ -67,6 +67,7 @@ export function SoundPanel({ compact = false, onUnlock }: SoundPanelProps) {
           )}
           {state.ready && (
             <>
+              <SoundControls compact={compact}>
               <label className="field">
                 <span>Музыка: {Math.round(state.musicVolume * 100)}%</span>
                 <input
@@ -94,10 +95,20 @@ export function SoundPanel({ compact = false, onUnlock }: SoundPanelProps) {
               >
                 Тест звука
               </button>
+              </SoundControls>
             </>
           )}
         </>
       )}
     </section>
   );
+}
+
+function SoundControls({ compact, children }: { compact: boolean; children: ReactNode }) {
+  return compact ? (
+    <details className="sound-controls">
+      <summary>Громкость и проверка звука</summary>
+      {children}
+    </details>
+  ) : <>{children}</>;
 }

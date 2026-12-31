@@ -29,6 +29,8 @@ export const DEFAULT_LIMITS: LimitSettings = {
 
 /** Тайминги фаз; в тестах уменьшаются через опции сервера. */
 export interface GameTimingSettings {
+  /** Минимальная доля подфазы до ручного перехода ведущего. */
+  nightRoleMinFraction?: number;
   /** `night_intro` до автоматического перехода в `mafia_meet`. */
   nightIntroMs: number;
   /** Окно знакомства мафии: экран «свои» скрывается по дедлайну. */
@@ -62,7 +64,7 @@ export const DEFAULT_GAME_TIMING: GameTimingSettings = {
   donCheckMs: 25_000,
   sheriffCheckMs: 30_000,
   doctorHealMs: 30_000,
-  nightResolveMs: 1000,
+  nightResolveMs: 7000,
   voteMs: 45_000,
   defenseMs: 30_000,
   voteSpeechMs: 30_000,

@@ -11,7 +11,12 @@ export interface MusicSpec {
   id: string;
   title: string;
   file: string;
-  generator: 'night' | 'alarm' | 'final';
+  generator: 'night' | 'alarm' | 'final' | 'file';
+  source?: string;
+  loop?: boolean;
+  targetLufs?: number;
+  crossfade?: number;
+  sourceStart?: number;
   seconds: number;
 }
 
@@ -155,6 +160,8 @@ export function renderMusic(spec: MusicSpec): MusicRender {
     case 'final':
       channels = renderFinal(spec.seconds);
       break;
+    case 'file':
+      throw new Error('Файловую музыку кодирует FFmpeg');
   }
   // Ограничитель от клиппинга: нормализацию громкости делает ffmpeg.
   let peak = 0;

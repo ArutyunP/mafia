@@ -16,14 +16,14 @@ describe('Автоматический состав по формуле §4.2.1'
     }
   });
 
-  it('дон есть ровно при M ≥ 3, шериф — только начиная с 6 игроков', () => {
+  it('дон и шериф появляются с 8 игроков', () => {
     // Arrange
     const table = compositionTable();
 
     // Act / Assert
     for (const row of table) {
-      expect(row.composition.don).toBe(row.composition.mafia >= 3 ? 1 : 0);
-      expect(row.composition.sheriff).toBe(row.n === 5 ? 0 : 1);
+      expect(row.composition.don).toBe(row.n >= 8 ? 1 : 0);
+      expect(row.composition.sheriff).toBe(row.n >= 8 ? 1 : 0);
       expect(row.composition.doctor).toBe(1);
     }
   });
@@ -36,12 +36,12 @@ describe('Автоматический состав по формуле §4.2.1'
     expect(composition).toEqual({ mafia: 1, don: 0, sheriff: 0, doctor: 1, civilian: 3 });
   });
 
-  it('на 8 игроков состав: 2 мафии, шериф, доктор, 4 мирных', () => {
+  it('на 8 игроков состав: мафиози, дон, шериф, доктор, 4 мирных', () => {
     // Act
     const composition = defaultComposition(8);
 
     // Assert
-    expect(composition).toEqual({ mafia: 2, don: 0, sheriff: 1, doctor: 1, civilian: 4 });
+    expect(composition).toEqual({ mafia: 2, don: 1, sheriff: 1, doctor: 1, civilian: 4 });
   });
 
   it('на 9 игроков дон входит в общее число мафии', () => {
@@ -49,14 +49,22 @@ describe('Автоматический состав по формуле §4.2.1'
     const composition = defaultComposition(9);
 
     // Assert
-    expect(composition.mafia).toBe(3);
+    expect(composition.mafia).toBe(2);
     expect(composition.don).toBe(1);
     expect(composition.mafia + composition.sheriff + composition.doctor + composition.civilian).toBe(9);
   });
 
-  it('доля мафии во всех составах лежит в диапазоне 0.20–0.40', () => {
+  it('на 10 и 12 игроков использует заданное число мафиози и дона', () => {
+    expect(defaultComposition(10)).toEqual({
+      mafia: 2, don: 1, sheriff: 1, doctor: 1, civilian: 6,
+    });
+    expect(defaultComposition(12)).toEqual({
+      mafia: 3, don: 1, sheriff: 1, doctor: 1, civilian: 7,
+    });
+  });
+
+  it('доля мафии не превышает 0.40', () => {
     for (const row of compositionTable()) {
-      expect(row.ratio).toBeGreaterThanOrEqual(0.2);
       expect(row.ratio).toBeLessThanOrEqual(0.4);
     }
   });

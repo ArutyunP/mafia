@@ -62,6 +62,20 @@ export function validateNick(raw: string): ValidationResult<string> {
   return { ok: true, value: nick };
 }
 
+/** Подписи профилей бота (v0.16, Б-45). */
+export const BOT_PROFILE_LABELS = {
+  novice: 'Новичок',
+  analyst: 'Аналитик',
+  aggressor: 'Агрессор',
+} as const;
+
+export type BotProfileId = keyof typeof BOT_PROFILE_LABELS;
+
+/** Подпись профиля бота для интерфейса ведущего. */
+export function botProfileLabel(profile: BotProfileId | undefined): string {
+  return BOT_PROFILE_LABELS[profile ?? 'analyst'];
+}
+
 /** Свободных мест до 20 (для подсказки в лобби). */
 export function freeSeats(playerCount: number): number {
   return Math.max(0, 20 - playerCount);

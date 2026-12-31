@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /** Сколько держать палец, чтобы открыть карту: не меньше 800 мс (§4.5 P-3). */
 export const HOLD_TO_REVEAL_MS = 800;
 
-/** Карта скрывается сама через 20 секунд. */
-export const AUTO_HIDE_MS = 20_000;
+/** Карта скрывается сама через 10 секунд. */
+export const AUTO_HIDE_MS = 10_000;
 
 export interface HoldRevealOptions {
   /** Удержание включено; false — открытие недоступно (нужен повтор по разрешению). */

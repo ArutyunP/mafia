@@ -1,3 +1,4 @@
+import type { BotProfile } from '@mafia/core';
 import type { SqliteDatabase } from './connection.js';
 
 export interface PlayerRow {
@@ -8,6 +9,7 @@ export interface PlayerRow {
   token_hash: string;
   is_host: number;
   is_bot: number;
+  bot_profile: BotProfile;
   joined_at: number;
   left_at: number | null;
 }
@@ -20,6 +22,7 @@ export interface CreatePlayerInput {
   tokenHash: string;
   joinedAt: number;
   isBot?: boolean;
+  botProfile?: BotProfile;
 }
 
 export class PlayerRepository {
@@ -28,8 +31,9 @@ export class PlayerRepository {
   create(input: CreatePlayerInput): PlayerRow {
     this.db
       .prepare(
-        `INSERT INTO player (id, room_id, nick, seat, token_hash, is_host, is_bot, joined_at, left_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL)`,
+        `INSERT INTO player
+           (id, room_id, nick, seat, token_hash, is_host, is_bot, bot_profile, joined_at, left_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, NULL)`,
       )
       .run(
         input.id,
@@ -38,6 +42,7 @@ export class PlayerRepository {
         input.seat,
         input.tokenHash,
         input.isBot === true ? 1 : 0,
+        input.botProfile ?? 'analyst',
         input.joinedAt,
       );
     return {
@@ -48,6 +53,7 @@ export class PlayerRepository {
       token_hash: input.tokenHash,
       is_host: 0,
       is_bot: input.isBot === true ? 1 : 0,
+      bot_profile: input.botProfile ?? 'analyst',
       joined_at: input.joinedAt,
       left_at: null,
     };
@@ -73,6 +79,12 @@ export class PlayerRepository {
 
   updateSeat(playerId: string, seat: number): void {
     this.db.prepare('UPDATE player SET seat = ? WHERE id = ?').run(seat, playerId);
+  }
+
+  updateBotProfile(playerId: string, profile: BotProfile): void {
+    this.db
+      .prepare('UPDATE player SET bot_profile = ? WHERE id = ?')
+      .run(profile, playerId);
   }
 
   markLeft(playerId: string, leftAt: number): void {

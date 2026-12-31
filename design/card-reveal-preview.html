@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мафия — раскрытие карты</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100vh; background: #16151a; color: #f2d599; font: 16px Georgia, serif; text-align: center; padding: 24px }
+  h1 { font-size: 25px; font-weight: normal }
+  .card { position: relative; width: min(300px, 75vw); margin: 24px auto; cursor: pointer; border: 0; padding: 0; background: none; color: inherit; border-radius: 16px; box-shadow: 0 14px 30px #0008 }
+  .front { display: block; width: 100%; border-radius: 12px }
+  .back { position: absolute; inset: 0; background: url("../apps/web/public/role-cards/card-back.svg") center / 100% 100%; border-radius: 16px; display: flex; align-items: center; flex-direction: column }
+  .heading { position: absolute; top: 18%; letter-spacing: .16em; font-weight: bold }
+  .emblem { position: absolute; top: 33%; width: 32%; height: auto }
+  .player { position: absolute; bottom: 2.8%; width: 90%; font-size: 16px; line-height: 1.1 }
+  .player strong { display: block; font-size: 25px }
+  .open { animation: lift 420ms ease-out }
+  .open .back { animation: fade 420ms ease-in forwards }
+  @keyframes lift { from { transform: translateY(12px) scale(.96) } to { transform: none } }
+  @keyframes fade { 0%, 20% { opacity: 1 } to { opacity: 0; visibility: hidden } }
+  .closed .front { visibility: hidden }
+  @media (prefers-reduced-motion: reduce) { .open, .open .back { animation: none } .open .back { display: none } }
+</style>
+<p>Нажмите на карту, чтобы раскрыть свою роль.</p>
+<button class="card closed" id="card" aria-label="Раскрыть карту мирного игрока">
+  <img class="front" src="../apps/web/public/role-cards/karti/civilian-1.jpg" alt="Мирный житель">
+  <span class="back" aria-hidden="true">
+    <span class="heading">ИГРА «МАФИЯ»</span>
+    <svg class="emblem" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M60 5 115 60 60 115 5 60Z M60 15 105 60 60 105 15 60Z"/>
+      <circle cx="60" cy="60" r="31"/>
+      <path d="M32 77h56M39 77V52l9-7 9 7v25m0 0V42l10-9 10 9v35m0-20 7 5v15M45 56v8m6-8v8m13-18v9m7-9v9m-7 7v8m7-8v8"/>
+    </svg>
+    <span class="player">Игрок №3<strong>Алекс</strong></span>
+  </span>
+</button>
+<script>
+  const card = document.getElementById('card');
+  let timer;
+  function closeCard() {
+    clearTimeout(timer);
+    card.classList.remove('open');
+    card.classList.add('closed');
+    card.setAttribute('aria-label', 'Раскрыть карту мирного игрока');
+  }
+  card.addEventListener('click', () => {
+    if (card.classList.contains('open')) {
+      closeCard();
+      return;
+    }
+    card.classList.remove('closed');
+    card.classList.add('open');
+    card.setAttribute('aria-label', 'Мирный житель');
+    timer = setTimeout(closeCard, 10000);
+  });
+</script>
+</html>

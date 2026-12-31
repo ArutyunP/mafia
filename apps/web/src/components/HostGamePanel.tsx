@@ -3,6 +3,7 @@ import type {
   DayTimerPayload,
   DefensePayload,
   ErrorPayload,
+  HostActionRecommendation,
   HostActionsStatePayload,
   HostVoteBallot,
   LastWordPayload,
@@ -52,6 +53,9 @@ interface HostGamePanelProps {
   onAbort?: () => void;
   onNewRoom?: () => void;
   advancing: boolean;
+  /** Идёт применение действия за игрока (v0.17, Б-49). */
+  actionBusy?: boolean;
+  onOverrideAction?: (phaseId: string, playerId: string, targetSeat: number | null) => void;
   cardBusy: boolean;
   voteBusy: boolean;
   error: ErrorPayload | null;
@@ -94,6 +98,52 @@ function seatLabel(seat: number | null): string {
   return seat === null ? 'никого' : `№${seat}`;
 }
 
+interface HostAdviceRowProps {
+  recommendation: HostActionRecommendation;
+  aliveSeats: number[];
+  seatNicks: Record<number, string>;
+  busy: boolean;
+  onApply: (targetSeat: number | null) => void;
+}
+
+/** Строка совета бота: текст рекомендации, выбор цели (по умолчанию — совет) и подтверждение (Б-49). */
+function HostAdviceRow({
+  recommendation,
+  aliveSeats,
+  seatNicks,
+  busy,
+  onApply,
+}: HostAdviceRowProps) {
+  const [target, setTarget] = useState<number | null>(recommendation.targetSeat);
+  const value = target === null ? '' : String(target);
+  return (
+    <li className="host-advice-row">
+      <span className="host-advice-text">{recommendation.text}</span>
+      <label className="host-advice-target">
+        <span className="visually-hidden">Цель для {recommendation.nick}</span>
+        <select
+          value={value}
+          disabled={busy}
+          onChange={(event) =>
+            setTarget(event.target.value === '' ? null : Number(event.target.value))
+          }
+        >
+          <option value="">никого</option>
+          {aliveSeats.map((seat) => (
+            <option key={seat} value={seat}>
+              №{seat}
+              {seatNicks[seat] ? ` — ${seatNicks[seat]}` : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className="secondary" disabled={busy} onClick={() => onApply(target)}>
+        Подтвердить
+      </button>
+    </li>
+  );
+}
+
 /** Пульт ведущего H-4…H-7: подфазы ночи, прогресс действий и итог. */
 export function HostGamePanel({
   code,
@@ -119,6 +169,8 @@ export function HostGamePanel({
   onAbort,
   onNewRoom,
   advancing,
+  actionBusy = false,
+  onOverrideAction,
   cardBusy,
   voteBusy,
   error,
@@ -146,6 +198,12 @@ export function HostGamePanel({
   const isActionPhase = phase !== null && ACTION_PHASES.includes(phase.phase);
   const showActions =
     isActionPhase && actions !== null && phase !== null && actions.phase === phase.phase;
+  const recommendations = showActions && actions ? (actions.recommendations ?? []) : [];
+  const aliveSeats =
+    actions?.aliveSeats ??
+    Object.keys(seatNicks)
+      .map(Number)
+      .sort((left, right) => left - right);
   const showNightResult = phase?.phase === 'night_resolve' && nightResult !== null;
   const title = phase ? (HOST_TITLES[phase.phase] ?? phaseLabel(phase.phase)) : 'Партия идёт';
   const voteReady =
@@ -242,6 +300,29 @@ export function HostGamePanel({
                 ? ` Ждём ${actions.waitingCount}.`
                 : ' Можно закрывать подфазу.'}
             </p>
+            {recommendations.length > 0 && (
+              <div className="host-action-advice" aria-live="polite">
+                <h3>Советы ботов</h3>
+                <p className="hint">
+                  Боты не ходят сами — выберите цель и подтвердите ход. Можно выбрать другую
+                  цель или никого.
+                </p>
+                <ul className="host-advice-list">
+                  {recommendations.map((recommendation) => (
+                    <HostAdviceRow
+                      key={`${actions.phaseId}:${recommendation.playerId}`}
+                      recommendation={recommendation}
+                      aliveSeats={aliveSeats}
+                      seatNicks={seatNicks}
+                      busy={actionBusy || !onOverrideAction}
+                      onApply={(targetSeat) =>
+                        onOverrideAction?.(actions.phaseId, recommendation.playerId, targetSeat)
+                      }
+                    />
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )}
 

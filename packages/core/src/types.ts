@@ -36,6 +36,16 @@ export type PlayMode = 'local' | 'remote';
 export type VotingMode = 'host' | 'app';
 export type Winner = 'city' | 'mafia' | 'aborted';
 
+/** Профиль встроенного бота (v0.16, Б-45): характер и темп реплик. */
+export type BotProfile = 'novice' | 'analyst' | 'aggressor';
+
+export const BOT_PROFILES: readonly BotProfile[] = ['novice', 'analyst', 'aggressor'];
+
+/** Проверка значения профиля бота (v0.16, Б-45). */
+export function isBotProfile(value: unknown): value is BotProfile {
+  return value === 'novice' || value === 'analyst' || value === 'aggressor';
+}
+
 /** Адресность доменного события: всем, только ведущему или конкретному игроку. */
 export type Visibility = 'all' | 'host' | `player:${string}`;
 
@@ -54,6 +64,8 @@ export interface Player {
   nick: string;
   /** Встроенный бот: ходы делает серверный движок, а не сокет. */
   isBot?: boolean;
+  /** Профиль бота (`novice`/`analyst`/`aggressor`); для людей не задаётся. */
+  botProfile?: BotProfile;
 }
 
 /** Игрок внутри партии: место, роль, признак жизни. */
@@ -82,7 +94,14 @@ export type SpeechKind =
   | 'lie_doctor'
   | 'lie_sheriff'
   | 'lie_civilian'
-  | 'claim_civilian';
+  | 'claim_civilian'
+  | 'morning_killed_news'
+  | 'morning_lucky'
+  | 'morning_quiet'
+  | 'accuse_suspicious'
+  | 'defend_ally'
+  | 'support_sheriff'
+  | 'support_doctor';
 
 /** Состав ролей; `mafia` — общее число чёрных, включая дона (§4.2.2). */
 export interface Composition {

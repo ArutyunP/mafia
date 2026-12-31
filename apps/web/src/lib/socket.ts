@@ -3,6 +3,7 @@ import type {
   Ack,
   AckResult,
   ActionAcceptedPayload,
+  BotProfile,
   CardRequestResult,
   CardRevealResult,
   CardViewMode,
@@ -12,6 +13,7 @@ import type {
   DayTimerPayload,
   ErrorPayload,
   GameStartedPayload,
+  HostActionsStatePayload,
   HostResumePayload,
   HostRoomsPayload,
   HostVoteBallot,
@@ -56,7 +58,16 @@ export interface LobbyRawSocket {
   emitHostCreate(ack: Ack<RoomCreatedPayload>): void;
   emitHostResume(ack: Ack<HostResumePayload>): void;
   emitHostRooms?(tokens: string[], ack: Ack<HostRoomsPayload>): void;
-  emitHostAddBot?(nick: string | undefined, ack: Ack<RoomStatePayload>): void;
+  emitHostAddBot?(
+    nick: string | undefined,
+    profile: BotProfile | undefined,
+    ack: Ack<RoomStatePayload>,
+  ): void;
+  emitHostSetBotProfile?(
+    playerId: string,
+    profile: BotProfile,
+    ack: Ack<RoomStatePayload>,
+  ): void;
   emitHostAbort?(ack: Ack<RoomStatePayload>): void;
   emitHostKick(playerId: string, ack: Ack<RoomStatePayload>): void;
   emitHostStart(ack: Ack<GameStartedPayload>): void;
@@ -68,6 +79,12 @@ export interface LobbyRawSocket {
   ): void;
   emitHostReorder(order: string[], ack: Ack<RoomStatePayload>): void;
   emitHostNext(ack: Ack<PhaseChangedPayload>): void;
+  emitHostOverrideAction?(
+    phaseId: string,
+    playerId: string,
+    targetSeat: number | null,
+    ack: Ack<HostActionsStatePayload>,
+  ): void;
   emitHostVoteResult(roundNo: number, votes: HostVoteBallot[], ack: Ack<VoteResultPayload>): void;
   emitVoteCast(
     roundNo: number,
@@ -180,8 +197,18 @@ export function createSocketIoAdapter(url: string, token: string | null): LobbyR
     emitHostRooms(tokens, ack): void {
       socket.emit('host:rooms', { tokens }, ack);
     },
-    emitHostAddBot(nick, ack): void {
-      socket.emit('host:add_bot', nick === undefined ? {} : { nick }, ack);
+    emitHostAddBot(nick, profile, ack): void {
+      const payload: { nick?: string; profile?: BotProfile } = {};
+      if (nick !== undefined) {
+        payload.nick = nick;
+      }
+      if (profile !== undefined) {
+        payload.profile = profile;
+      }
+      socket.emit('host:add_bot', payload, ack);
+    },
+    emitHostSetBotProfile(playerId, profile, ack): void {
+      socket.emit('host:set_bot_profile', { playerId, profile }, ack);
     },
     emitHostAbort(ack): void {
       socket.emit('host:abort', ack);
@@ -206,6 +233,9 @@ export function createSocketIoAdapter(url: string, token: string | null): LobbyR
     },
     emitHostNext(ack): void {
       socket.emit('host:next', ack);
+    },
+    emitHostOverrideAction(phaseId, playerId, targetSeat, ack): void {
+      socket.emit('host:override_action', { phaseId, playerId, targetSeat }, ack);
     },
     emitHostVoteResult(roundNo, votes, ack): void {
       socket.emit('host:vote_result', { roundNo, votes }, ack);
@@ -414,12 +444,27 @@ export class LobbySocket {
     return this.request((ack) => raw.emitHostRooms!(tokens, ack));
   }
 
-  hostAddBot(nick?: string): Promise<AckResult<RoomStatePayload>> {
+  hostAddBot(
+    nick?: string,
+    profile?: BotProfile,
+  ): Promise<AckResult<RoomStatePayload>> {
     const raw = this.raw;
     if (!raw.emitHostAddBot) {
       return Promise.resolve({ ok: false, error: offlineError('Добавление ботов недоступно') });
     }
-    return this.request((ack) => raw.emitHostAddBot!(nick, ack));
+    return this.request((ack) => raw.emitHostAddBot!(nick, profile, ack));
+  }
+
+  /** Смена профиля бота в лобби (v0.16, Б-45). */
+  hostSetBotProfile(
+    playerId: string,
+    profile: BotProfile,
+  ): Promise<AckResult<RoomStatePayload>> {
+    const raw = this.raw;
+    if (!raw.emitHostSetBotProfile) {
+      return Promise.resolve({ ok: false, error: offlineError('Профиль бота недоступен') });
+    }
+    return this.request((ack) => raw.emitHostSetBotProfile!(playerId, profile, ack));
   }
 
   hostAbort(): Promise<AckResult<RoomStatePayload>> {
@@ -458,6 +503,21 @@ export class LobbySocket {
 
   hostNext(): Promise<AckResult<PhaseChangedPayload>> {
     return this.request((ack) => this.raw.emitHostNext(ack));
+  }
+
+  hostOverrideAction(
+    phaseId: string,
+    playerId: string,
+    targetSeat: number | null,
+  ): Promise<AckResult<HostActionsStatePayload>> {
+    const raw = this.raw;
+    if (!raw.emitHostOverrideAction) {
+      return Promise.resolve({
+        ok: false,
+        error: offlineError('Действие за игрока недоступно'),
+      });
+    }
+    return this.request((ack) => raw.emitHostOverrideAction!(phaseId, playerId, targetSeat, ack));
   }
 
   hostVoteResult(

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  BotProfile,
   CardViewsPayload,
   Composition,
   DayTimerPayload,
@@ -41,6 +42,7 @@ import { LobbySocket, type ConnectionStatus } from '../lib/socket';
 import { audioEngine } from '../lib/audio';
 import {
   finalPhrases,
+  victoryMusic,
   morningPhrases,
   phaseAudio,
   voteResultPhrases,
@@ -88,6 +90,7 @@ export function HostPage() {
   const [finished, setFinished] = useState<GameFinishedPayload | null>(null);
   const [newGameBusy, setNewGameBusy] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [cardBusy, setCardBusy] = useState(false);
   const [voteBusy, setVoteBusy] = useState(false);
   const [timerBusy, setTimerBusy] = useState(false);
@@ -96,6 +99,7 @@ export function HostPage() {
 
   // Актуальная комната для обработчиков сокета без пересоздания подписок.
   const roomRef = useRef<RoomStatePayload | null>(null);
+  const audioPhaseRef = useRef<PhaseChangedPayload['phase'] | null>(null);
   const expiredTimerRef = useRef<string | null>(null);
   useEffect(() => {
     roomRef.current = room;
@@ -236,15 +240,14 @@ export function HostPage() {
         const scenario = phaseAudio(payload.phase, {
           roundNo: payload.roundNo,
           mafiaCount: roomRef.current?.compositionPreview.mafia ?? 1,
+          previousPhase: audioPhaseRef.current,
         });
+        audioPhaseRef.current = payload.phase;
         audioEngine.stopVoice();
+        if (scenario.music === null) audioEngine.stopMusic();
+        else if (scenario.music !== undefined) audioEngine.playMusic(scenario.music);
         if (scenario.phrases.length > 0) {
-          audioEngine.playSequence(scenario.phrases, { gapMs: 160 });
-        }
-        if (scenario.music === null) {
-          audioEngine.stopMusic();
-        } else if (scenario.music !== undefined) {
-          audioEngine.playMusic(scenario.music);
+          audioEngine.playSequence(scenario.phrases, { gapMs: scenario.gapMs ?? 160, duck: true });
         }
       }
     });
@@ -341,8 +344,8 @@ export function HostPage() {
         setFinished(payload);
         setDayTimer(null);
         setLastWord(null);
-        audioEngine.playSequence(finalPhrases(payload.winner), { gapMs: 120 });
-        audioEngine.playMusic('M3');
+        audioEngine.playMusic(victoryMusic(payload.winner));
+        audioEngine.playSequence(finalPhrases(payload.winner), { gapMs: 120, duck: true });
       }
     });
     const offAborted = socket.on('game:aborted', () => {
@@ -507,6 +510,22 @@ export function HostPage() {
     }
   };
 
+  /** Смена профиля бота в лобби (v0.16, Б-45). */
+  const setBotProfile = async (playerId: string, profile: BotProfile): Promise<void> => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await socket.hostSetBotProfile(playerId, profile);
+    setBusy(false);
+    if (result.ok) {
+      applyState(result.data);
+    } else {
+      setError(result.error);
+    }
+  };
+
   const abortGame = async (): Promise<void> => {
     if (abortBusy) {
       return;
@@ -662,6 +681,25 @@ export function HostPage() {
     setAdvancing(false);
     if (result.ok) {
       setPhaseInfo(result.data);
+    } else {
+      setError(result.error);
+    }
+  };
+
+  const overrideAction = async (
+    phaseId: string,
+    playerId: string,
+    targetSeat: number | null,
+  ): Promise<void> => {
+    if (actionBusy) {
+      return;
+    }
+    setActionBusy(true);
+    setError(null);
+    const result = await socket.hostOverrideAction(phaseId, playerId, targetSeat);
+    setActionBusy(false);
+    if (result.ok) {
+      setActions(result.data);
     } else {
       setError(result.error);
     }
@@ -906,6 +944,7 @@ export function HostPage() {
             onKick={(playerId) => void kick(playerId)}
             onMove={(playerId, direction) => void move(playerId, direction)}
             onAddBot={() => void addBot()}
+            onBotProfile={(playerId, profile) => void setBotProfile(playerId, profile)}
             onNewRoom={() => void createAndSwitch()}
             creatingRoom={newRoomBusy || creating}
             onSettingsChange={(patch) => void changeSettings(patch)}
@@ -943,6 +982,10 @@ export function HostPage() {
             onAbort={() => void abortGame()}
             onNewRoom={() => void createAndSwitch()}
             advancing={advancing}
+            actionBusy={actionBusy}
+            onOverrideAction={(phaseId, playerId, targetSeat) =>
+              void overrideAction(phaseId, playerId, targetSeat)
+            }
             cardBusy={cardBusy}
             voteBusy={voteBusy}
             error={error}

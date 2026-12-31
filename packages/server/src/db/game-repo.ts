@@ -1,4 +1,5 @@
 import type {
+  BotProfile,
   Composition,
   DayTimer,
   Defense,
@@ -42,6 +43,7 @@ export interface GamePlayerRow {
   seat: number;
   role: Role;
   is_bot: number;
+  bot_profile: BotProfile;
   alive: number;
   eliminated_at_round: number | null;
   eliminated_cause: 'night' | 'vote' | null;
@@ -107,8 +109,8 @@ export class GameRepository {
     );
     const insertPlayer = this.db.prepare(
       `INSERT INTO game_player (id, game_id, player_id, nick_snapshot, seat, role,
-         is_bot, alive, eliminated_at_round, eliminated_cause, win)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+         is_bot, bot_profile, alive, eliminated_at_round, eliminated_cause, win)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     );
     const insertEvent = this.db.prepare(
       `INSERT INTO event (id, game_id, seq, type, payload, for_host_only, created_at)
@@ -133,6 +135,7 @@ export class GameRepository {
           player.seat,
           player.role,
           player.isBot ? 1 : 0,
+          player.botProfile ?? 'analyst',
           player.alive ? 1 : 0,
           player.eliminatedAtRound,
           player.eliminatedCause,
@@ -328,7 +331,21 @@ export class GameRepository {
     const rows = this.db
       .prepare('SELECT seq, type, payload, for_host_only, created_at FROM event WHERE game_id = ? ORDER BY seq')
       .all(gameId) as EventRow[];
-    return rows.map((row) => this.toDomainEvent(row));
+    const events = rows.map((row) => this.toDomainEvent(row));
+    const seats = new Map(this.playersOf(gameId).map((player) => [player.seat, player.player_id ?? player.id]));
+    for (let index = 0; index < events.length; index++) {
+      const event = events[index]!;
+      if (event.type === 'check_result') {
+        const check = events[index + 1];
+        const seat = check?.payload.actorSeat;
+        const id = typeof seat === 'number' ? seats.get(seat) : undefined;
+        event.visibility = id && (check?.type === 'sheriff_check' || check?.type === 'don_check')
+          ? `player:${id}` : 'host';
+      } else if (event.type === 'role_assigned' || event.type === 'teammates' || event.type === 'vote_accepted') {
+        event.visibility = 'host';
+      }
+    }
+    return events;
   }
 
   /** Дописывает события ядра в журнал; события игроков сохраняются без адресата. */
@@ -386,6 +403,9 @@ export class GameRepository {
       seat: item.seat,
       role: item.role,
       isBot: item.is_bot === 1,
+      ...(item.is_bot === 1
+        ? { botProfile: item.bot_profile ?? 'analyst' }
+        : {}),
       alive: item.alive === 1,
       eliminatedAtRound: item.eliminated_at_round,
       eliminatedCause: item.eliminated_cause,

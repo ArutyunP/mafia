@@ -5,6 +5,7 @@ import type {
   ClientToServerEvents,
   ErrorPayload,
   GameFinishedPayload,
+  HostActionsStatePayload,
   MorningResultPayload,
   PlayerEliminatedPayload,
   RoomStatePayload,
@@ -12,6 +13,7 @@ import type {
   VoteResultPayload,
 } from '../protocol.js';
 import { ServerError, toErrorPayload } from '../errors.js';
+import type { BotService } from '../game/bot-service.js';
 import type { CardService } from '../game/card-service.js';
 import type { GameService } from '../game/game-service.js';
 import type { StatsService } from '../game/stats-service.js';
@@ -126,7 +128,17 @@ export function registerSocketHandlers(
   cardService: CardService,
   statsService: StatsService,
   trustProxy: boolean,
+  botService: BotService | null = null,
 ): void {
+  /** Прогресс подфазы с советами ботов ведущему в `votingMode='host'` (v0.17, Б-46). */
+  const withRecommendations = (
+    roomId: string,
+    payload: HostActionsStatePayload,
+  ): HostActionsStatePayload => {
+    const items = botService?.recommendationsFor(roomId) ?? [];
+    return items.length > 0 ? { ...payload, recommendations: items } : payload;
+  };
+
   io.use((socket, next) => {
     socket.data.token = readHandshakeToken(socket);
     socket.data.ip = resolveIp(socket, trustProxy);
@@ -186,7 +198,7 @@ export function registerSocketHandlers(
       socket.emit('phase:changed', phase);
       const actions = gameService.hostActions(resumed.room.id);
       if (actions) {
-        socket.emit('host:actions_state', actions);
+        socket.emit('host:actions_state', withRecommendations(resumed.room.id, actions));
       }
       const nightResult = gameService.nightResultFor(resumed.room.id);
       if (nightResult) {
@@ -338,7 +350,11 @@ export function registerSocketHandlers(
       io.to(playerRoom(playerId)).emit('action:options', options);
     }
     if (hostActions) {
-      void emitToHosts(code, (target) => target.emit('host:actions_state', hostActions));
+      // Слушатели фаз (боты) могли успеть сделать ход до этой рассылки —
+      // отдаём актуальный снимок, а не устаревший из события.
+      const fresh = gameService.hostActions(roomId) ?? hostActions;
+      const payload = withRecommendations(roomId, fresh);
+      void emitToHosts(code, (target) => target.emit('host:actions_state', payload));
     }
     if (nightResult) {
       void emitToHosts(code, (target) => target.emit('host:night_result', nightResult));
@@ -454,8 +470,9 @@ export function registerSocketHandlers(
   });
 
   // Прогресс ночной подфазы и адресные ответы на действие игрока.
-  gameService.onNightAction(({ code, hostActions, accepted, check }) => {
-    void emitToHosts(code, (target) => target.emit('host:actions_state', hostActions));
+  gameService.onNightAction(({ roomId, code, hostActions, accepted, check }) => {
+    const payload = withRecommendations(roomId, hostActions);
+    void emitToHosts(code, (target) => target.emit('host:actions_state', payload));
     if (accepted) {
       io.to(playerRoom(accepted.playerId)).emit('action:accepted', accepted.payload);
     }
@@ -653,7 +670,9 @@ export function registerSocketHandlers(
         const session = requireHost(socket);
         const nick =
           isRecord(payload) && typeof payload.nick === 'string' ? payload.nick : undefined;
-        const player = service.addBot(session.roomId, nick);
+        const profile =
+          isRecord(payload) && typeof payload.profile === 'string' ? payload.profile : undefined;
+        const player = service.addBot(session.roomId, nick, profile);
         io.to(session.code).emit('player:joined', {
           player: {
             id: player.id,
@@ -661,8 +680,21 @@ export function registerSocketHandlers(
             seat: player.seat,
             connected: true,
             isBot: true,
+            botProfile: player.bot_profile,
           },
         });
+        await broadcastState(session.code);
+        return service.stateFor(session);
+      });
+    });
+
+    socket.on('host:set_bot_profile', (payload, ack) => {
+      void run(socket, ack, async () => {
+        const session = requireHost(socket);
+        if (!isRecord(payload) || typeof payload.playerId !== 'string') {
+          throw new ServerError('E_SETTINGS_INVALID', 'Ожидается playerId и profile');
+        }
+        service.setBotProfile(session.roomId, payload.playerId, payload.profile);
         await broadcastState(session.code);
         return service.stateFor(session);
       });
@@ -773,6 +805,36 @@ export function registerSocketHandlers(
       void run(socket, ack, () => {
         const session = requireHost(socket);
         return gameService.next(session.roomId, session.code);
+      });
+    });
+
+    // Действие за игрока по решению ведущего (v0.17, Б-48).
+    socket.on('host:override_action', (payload, ack) => {
+      void run(socket, ack, () => {
+        const session = requireHost(socket);
+        if (
+          !isRecord(payload) ||
+          typeof payload.phaseId !== 'string' ||
+          typeof payload.playerId !== 'string' ||
+          (payload.targetSeat !== null &&
+            (typeof payload.targetSeat !== 'number' ||
+              !Number.isInteger(payload.targetSeat) ||
+              payload.targetSeat < 1))
+        ) {
+          throw new ServerError('E_STATE_INVALID', 'Ожидается phaseId, playerId и targetSeat');
+        }
+        gameService.hostOverrideAction(
+          session.roomId,
+          session.code,
+          payload.phaseId,
+          payload.playerId,
+          payload.targetSeat,
+        );
+        const updated = gameService.hostActions(session.roomId);
+        if (!updated) {
+          throw new ServerError('E_STATE_INVALID', 'Подфаза не собирает действий');
+        }
+        return withRecommendations(session.roomId, updated);
       });
     });
 

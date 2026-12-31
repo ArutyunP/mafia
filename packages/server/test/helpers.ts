@@ -73,6 +73,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     // По умолчанию в тестах ссылка относительная; LAN-адрес проверяется отдельным тестом.
     lanAddress: null,
     ...options,
+    gameTiming: { nightRoleMinFraction: 0, ...options.gameTiming },
   });
   const port = await handle.listen(0);
   const url = `http://127.0.0.1:${port}`;

@@ -244,6 +244,13 @@ export class GameService {
       throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
     }
     const state = this.stateFor(game);
+    if (
+      (state.phase === 'don_check' || state.phase === 'sheriff_check' || state.phase === 'doctor_heal') &&
+      state.deadlineAt !== null &&
+      this.now() < state.deadlineAt - this.durationFor(state.phase) * (1 - (this.options.timing.nightRoleMinFraction ?? 0.5))
+    ) {
+      throw new ServerError('E_STATE_INVALID', 'Дождитесь середины ночной подфазы');
+    }
     if (isNightActionPhase(state.phase)) {
       this.closePhase(roomId, code, 'host');
     } else if (
@@ -341,6 +348,42 @@ export class GameService {
       });
     }
     return accepted;
+  }
+
+  /**
+   * Действие за игрока по решению ведущего (v0.17, Б-48, `host:override_action`):
+   * применяется в активной ночной подфазе действий; цель — живой игрок или
+   * `null` (пропуск). Дальше действует та же проверка, что у `action:submit`.
+   */
+  hostOverrideAction(
+    roomId: string,
+    code: string,
+    phaseId: string,
+    playerId: string,
+    targetSeat: number | null,
+  ): ActionAcceptedPayload {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
+    }
+    const state = this.stateFor(game);
+    if (!isNightActionPhase(state.phase)) {
+      throw new ServerError('E_PHASE_CLOSED', 'Ночная подфаза уже закрыта');
+    }
+    if (phaseId !== state.phaseId) {
+      throw new ServerError('E_PHASE_CLOSED', 'Подфаза уже сменилась — действие не применено');
+    }
+    if (targetSeat !== null) {
+      const target = state.players.find((player) => player.seat === targetSeat);
+      if (
+        !target ||
+        !target.alive ||
+        !Number.isInteger(targetSeat)
+      ) {
+        throw new ServerError('E_TARGET_INVALID', 'Цель должна быть живым игроком');
+      }
+    }
+    return this.submitNightAction(roomId, code, playerId, phaseId, targetSeat);
   }
 
   /**
@@ -1054,6 +1097,17 @@ export class GameService {
     this.timers.clear();
     this.listeners.clear();
     this.actionListeners.clear();
+  }
+
+  /**
+   * Снимает завершённую (или брошенную) партию с учёта в памяти (v0.18, Б-53):
+   * симулятор прогоняет тысячи партий и не должен копить их состояния и таймеры.
+   */
+  release(roomId: string, gameId: string): void {
+    this.clearScheduled(roomId);
+    this.states.delete(gameId);
+    this.pending.delete(gameId);
+    this.codes.delete(roomId);
   }
 
   // ----- переходы -----
@@ -1794,6 +1848,10 @@ export class GameService {
       expected,
       doneCount,
       waitingCount: expected.length - doneCount,
+      aliveSeats: state.players
+        .filter((player) => player.alive)
+        .map((player) => player.seat)
+        .sort((left, right) => left - right),
     };
   }
 

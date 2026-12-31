@@ -11,7 +11,7 @@ import type {
 
 /** Максимум показов карты за партию: первый и два повтора по разрешению. */
 export const CARD_VIEW_LIMIT = 3;
-const MIN_HOLD_MS = 800;
+const MIN_HOLD_MS = 0;
 
 export type CardEvent =
   | { type: 'request'; code: string; request: CardRequestPayload }
@@ -64,7 +64,7 @@ export class CardService {
     if (!Number.isInteger(holdMs) || holdMs < MIN_HOLD_MS) {
       throw new ServerError(
         'E_STATE_INVALID',
-        `Карта открывается удержанием не меньше ${MIN_HOLD_MS} мс`,
+        'Некорректное время открытия карты',
       );
     }
     const game = this.requireRunning(roomId);
@@ -115,7 +115,7 @@ export class CardService {
     const rows = this.options.cardViewRepo.listForPlayer(game.id, playerId);
 
     if (rows.length === 0) {
-      throw new ServerError('E_STATE_INVALID', 'Сначала откройте карту удержанием');
+      throw new ServerError('E_STATE_INVALID', 'Сначала откройте карту');
     }
     if (rows.length >= CARD_VIEW_LIMIT) {
       throw new ServerError(

@@ -19,7 +19,7 @@ import { CardService } from './game/card-service.js';
 import { GameService } from './game/game-service.js';
 import { StatsService } from './game/stats-service.js';
 import { normalizeCode } from './tokens.js';
-import { checkMedia } from './media.js';
+import { checkMedia, phraseDurationMs } from './media.js';
 import { detectLanAddress } from './network.js';
 import { LobbyService } from './rooms/lobby-service.js';
 import { registerSocketHandlers, type MafiaIOServer } from './realtime/socket-server.js';
@@ -117,7 +117,12 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
     cardRequestCooldownMs: config.gameTiming.cardRequestCooldownMs,
   });
   const statsService = new StatsService(new StatsRepository(db), roomRepo);
-  const botService = new BotService(gameService, options.botOptions);
+  const botService = new BotService(gameService, {
+    // Очередь реплик без наложения (v0.16, Б-42): длительности берём из манифеста.
+    speechDurationMs: (phraseIds) =>
+      config.mediaDir ? phraseDurationMs(config.mediaDir, phraseIds) : 0,
+    ...options.botOptions,
+  });
   botService.attach();
 
   const fastify = Fastify({
@@ -133,7 +138,15 @@ export async function createMafiaServer(options: CreateServerOptions = {}): Prom
     serveClient: false,
     maxHttpBufferSize: 64 * 1024,
   });
-  registerSocketHandlers(io, service, gameService, cardService, statsService, config.trustProxy);
+  registerSocketHandlers(
+    io,
+    service,
+    gameService,
+    cardService,
+    statsService,
+    config.trustProxy,
+    botService,
+  );
 
   // Незавершённая ночь не должна зависать после рестарта: поднимаем идущие партии,
   // просроченные подфазы закрываются сразу, уже поданные действия сохраняются.

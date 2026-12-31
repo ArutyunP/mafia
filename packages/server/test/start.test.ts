@@ -68,8 +68,8 @@ describe('старт партии', () => {
     const roles = assignments.map((assignment) => assignment.role);
     expect(roles).toHaveLength(8);
     expect(countRoles(roles)).toEqual({
-      mafia: 2,
-      don: 0,
+      mafia: 1,
+      don: 1,
       sheriff: 1,
       doctor: 1,
       civilian: 4,

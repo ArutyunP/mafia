@@ -5,27 +5,28 @@ import {
   morningPhrases,
   phaseAudio,
   remotePhaseAudio,
+  victoryMusic,
   voteResultPhrases,
 } from '../src/lib/audio-scenario';
 import { numberPhraseId } from '../src/lib/audio';
 import { PHRASE_CATALOG } from '../src/lib/phrase-catalog';
 
 describe('фразы по фазам (§4.6.2)', () => {
-  it('знакомство игроков звучит перед первой ночью, без музыки', () => {
+  it('знакомство игроков сохраняет текущую музыку', () => {
     expect(phaseAudio('greeting', { roundNo: 0, mafiaCount: 2 })).toEqual({
       phrases: ['P23'],
-      music: null,
+      music: undefined,
     });
   });
 
-  it('ночь идёт под M1, утро и день — без музыки', () => {
+  it('ночь и тихий день используют свои темы, утро останавливает музыку', () => {
     expect(phaseAudio('night_intro', { roundNo: 1, mafiaCount: 3 })).toEqual({
       phrases: ['P02'],
-      music: 'M1',
+      music: 'M14',
     });
     expect(phaseAudio('mafia_shot', { roundNo: 1, mafiaCount: 3 })).toEqual({
       phrases: ['P04'],
-      music: 'M1',
+      music: 'M14',
     });
     expect(phaseAudio('morning', { roundNo: 1, mafiaCount: 3 })).toEqual({
       phrases: ['P08'],
@@ -33,7 +34,7 @@ describe('фразы по фазам (§4.6.2)', () => {
     });
     expect(phaseAudio('day', { roundNo: 1, mafiaCount: 3 })).toEqual({
       phrases: ['P11'],
-      music: null,
+      music: 'M16',
     });
   });
 
@@ -43,10 +44,26 @@ describe('фразы по фазам (§4.6.2)', () => {
     expect(phaseAudio('mafia_meet', { roundNo: 2, mafiaCount: 2 }).phrases).toEqual([]);
   });
 
-  it('голосование включает M2, финал — M3', () => {
-    expect(phaseAudio('vote', { roundNo: 1, mafiaCount: 3 }).music).toBe('M2');
-    expect(phaseAudio('finished', { roundNo: 1, mafiaCount: 3 }).music).toBe('M3');
-    expect(phaseAudio('night_resolve', { roundNo: 1, mafiaCount: 3 }).music).toBe('M1');
+  it('голосование и финал используют свои темы', () => {
+    expect(phaseAudio('vote', { roundNo: 1, mafiaCount: 3 }).music).toBe('M11');
+    expect(phaseAudio('finished', { roundNo: 1, mafiaCount: 3 }).music).toBeUndefined();
+    expect(victoryMusic('city')).toBe('M18');
+    expect(victoryMusic('mafia')).toBe('M19');
+    expect(victoryMusic('aborted')).toBe('M3');
+    expect(phaseAudio('night_resolve', { roundNo: 1, mafiaCount: 3 }).music).toBe('M14');
+  });
+
+  it('объявляет сон и пробуждение с паузой независимо от состояния роли', () => {
+    for (const [previousPhase, phase, sleep, wake, music] of [
+      ['mafia_shot', 'don_check', 'P67', 'P05', 'M14'],
+      ['don_check', 'sheriff_check', 'P68', 'P06', 'M10'],
+      ['sheriff_check', 'doctor_heal', 'P69', 'P07', 'M13'],
+    ] as const) {
+      expect(phaseAudio(phase, { previousPhase, roundNo: 1, mafiaCount: 2 })).toEqual({
+        phrases: [sleep, wake], music, gapMs: 6000,
+      });
+    }
+    expect(phaseAudio('night_resolve', { previousPhase: 'doctor_heal', roundNo: 1, mafiaCount: 2 }).phrases).toEqual(['P70']);
   });
 });
 
@@ -54,14 +71,14 @@ describe('звук на устройстве игрока (§4.6.5)', () => {
   it('в remote игрок слышит подфазу, в local — только ведущий', () => {
     expect(remotePhaseAudio(true, 'night_intro', { roundNo: 1, mafiaCount: 2 })).toEqual({
       phrases: ['P02'],
-      music: 'M1',
+      music: 'M14',
     });
     expect(remotePhaseAudio(false, 'night_intro', { roundNo: 1, mafiaCount: 2 })).toBeNull();
   });
 
-  it('в remote голосование идёт под M2, финал — под M3', () => {
-    expect(remotePhaseAudio(true, 'vote', { roundNo: 2, mafiaCount: 2 })?.music).toBe('M2');
-    expect(remotePhaseAudio(true, 'finished', { roundNo: 2, mafiaCount: 2 })?.music).toBe('M3');
+  it('в remote голосование звучит, финал выбирается по победителю', () => {
+    expect(remotePhaseAudio(true, 'vote', { roundNo: 2, mafiaCount: 2 })?.music).toBe('M11');
+    expect(remotePhaseAudio(true, 'finished', { roundNo: 2, mafiaCount: 2 })?.music).toBeUndefined();
   });
 });
 

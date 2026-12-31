@@ -486,6 +486,7 @@ export function VoteCastPanel({
             Воздержаться
           </button>
 
+          <div className="mobile-action-bar">
           <button
             type="button"
             className="button button-primary button-large vote-cast-confirm"
@@ -500,6 +501,7 @@ export function VoteCastPanel({
           >
             {busy ? 'Отправляем…' : 'Подтвердить голос'}
           </button>
+          </div>
         </>
       )}
 

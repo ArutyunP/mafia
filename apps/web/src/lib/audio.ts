@@ -86,6 +86,8 @@ export class AudioEngine {
   private voiceGain: GainNode | null = null;
   private musicSource: AudioBufferSourceNode | null = null;
   private musicNodeGain: GainNode | null = null;
+  private musicRequest = 0;
+  private pendingMusic: string | null = null;
   private voiceSources: AudioBufferSourceNode[] = [];
   private buffers = new Map<string, AudioBuffer>();
   private listeners = new Set<(state: AudioSnapshot) => void>();
@@ -188,7 +190,7 @@ export class AudioEngine {
       const files: string[] = [];
       for (const entry of Object.values(manifest.phrases)) files.push(entry.file);
       for (const entry of Object.values(manifest.numbers)) files.push(entry.file);
-      for (const entry of Object.values(manifest.music)) files.push(entry.file);
+      // Музыка загружается по запросу, чтобы не декодировать все темы на телефоне.
       let done = 0;
       for (const file of files) {
         try {
@@ -285,7 +287,7 @@ export class AudioEngine {
       this.voiceSources.push(source);
       at += buffer.duration + gap;
     }
-    if (options.duck && this.musicSource) {
+    if (options.duck) {
       this.duck(at - context.currentTime + 0.5);
     }
   }
@@ -296,13 +298,37 @@ export class AudioEngine {
       return;
     }
     if (this.snapshot.musicId === id && this.musicSource) {
+      if (this.pendingMusic && this.pendingMusic !== id) {
+        this.musicRequest += 1;
+        this.pendingMusic = null;
+      }
+      return;
+    }
+    if (this.pendingMusic === id) {
       return;
     }
     const entry = this.manifest?.music[id];
-    const buffer = entry ? this.buffers.get(entry.file) : undefined;
-    if (!entry || !buffer) {
+    if (!entry) {
       return;
     }
+    const request = ++this.musicRequest;
+    this.pendingMusic = id;
+    void (async () => {
+      try {
+        const buffer = this.buffers.get(entry.file) ??
+          await this.loadBuffer(entry.file).catch(() => this.loadBuffer(entry.ogg));
+        if (request !== this.musicRequest) return;
+        this.buffers.set(entry.file, buffer);
+        this.startMusic(id, entry, buffer);
+      } catch {
+        if (request === this.musicRequest) this.pendingMusic = null;
+      }
+    })();
+  }
+
+  private startMusic(id: string, entry: MediaEntry, buffer: AudioBuffer): void {
+    const context = this.context;
+    if (!context || !this.musicGain) return;
     this.stopMusic(1.2);
     const gain = context.createGain();
     gain.gain.setValueAtTime(0.0001, context.currentTime);
@@ -312,6 +338,15 @@ export class AudioEngine {
     source.buffer = buffer;
     source.loop = entry.loop === true;
     source.connect(gain);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (this.musicSource === source) {
+        this.musicSource = null;
+        this.musicNodeGain = null;
+        this.emit({ musicId: null });
+      }
+    };
     source.start();
     this.musicSource = source;
     this.musicNodeGain = gain;
@@ -319,11 +354,15 @@ export class AudioEngine {
   }
 
   stopMusic(fadeSec = 1.2): void {
+    this.musicRequest += 1;
+    this.pendingMusic = null;
     const context = this.context;
     if (!context) {
       return;
     }
     if (this.musicSource && this.musicNodeGain) {
+      const previous = this.snapshot.musicId ? this.manifest?.music[this.snapshot.musicId] : null;
+      if (previous) this.buffers.delete(previous.file);
       const source = this.musicSource;
       const gain = this.musicNodeGain;
       const now = context.currentTime;

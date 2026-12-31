@@ -166,6 +166,145 @@ phrases:
     id: P36
     text: "Я обычный мирный житель."
     file: p36_claim_civilian
+  P37:
+    id: P37
+    text: "Ночью убили игрока"
+    file: p37_night_killed
+  P38:
+    id: P38
+    text: "Жаль, он был мирным."
+    file: p38_pity_civilian
+  P39:
+    id: P39
+    text: "Повезло, что не меня."
+    file: p39_lucky_not_me
+  P40:
+    id: P40
+    text: "Ночью никто не погиб. Это подозрительно."
+    file: p40_quiet_night
+  P41:
+    id: P41
+    text: "Я подозреваю игрока"
+    file: p41_suspect_player
+  P42:
+    id: P42
+    text: "Мне кажется, он мафия."
+    file: p42_seems_mafia
+  P43:
+    id: P43
+    text: "Не трогайте игрока"
+    file: p43_dont_touch
+  P44:
+    id: P44
+    text: "Он не мафия."
+    file: p44_not_mafia
+  P45:
+    id: P45
+    text: "Я верю, что он шериф."
+    file: p45_believe_sheriff
+  P46:
+    id: P46
+    text: "Я верю, что он доктор."
+    file: p46_believe_doctor
+  # v0.16: варианты формулировок реплик ботов (Б-44). Смысл и номер игрока те же,
+  # меняется только словесная форма; клиент выбирает вариант по phraseIds.
+  P47:
+    id: P47
+    text: "Я шериф. Этой ночью я проверил игрока"
+    file: p47_sheriff_checked_tonight
+  P48:
+    id: P48
+    text: "Кроме того, я проверил игрока"
+    file: p48_also_checked
+  P49:
+    id: P49
+    text: "Он мафия."
+    file: p49_he_is_mafia
+  P50:
+    id: P50
+    text: "Этот игрок — мирный."
+    file: p50_this_player_civilian
+  P51:
+    id: P51
+    text: "Я шериф этого города."
+    file: p51_sheriff_of_city
+  P52:
+    id: P52
+    text: "Я доктор этого города."
+    file: p52_doctor_of_city
+  P53:
+    id: P53
+    text: "Я ошибся. На самом деле я доктор."
+    file: p53_actually_doctor
+  P54:
+    id: P54
+    text: "Я ошибся. На самом деле я шериф."
+    file: p54_actually_sheriff
+  P55:
+    id: P55
+    text: "Я ошибся. На самом деле я обычный мирный житель."
+    file: p55_actually_civilian
+  P56:
+    id: P56
+    text: "Я простой мирный житель."
+    file: p56_simple_civilian
+  P57:
+    id: P57
+    text: "Этой ночью убили игрока"
+    file: p57_killed_tonight
+  P58:
+    id: P58
+    text: "Жаль, он был мирным жителем."
+    file: p58_pity_civilian_resident
+  P59:
+    id: P59
+    text: "Хорошо, что не меня."
+    file: p59_good_not_me
+  P60:
+    id: P60
+    text: "Ночью никто не погиб. Странно."
+    file: p60_quiet_strange
+  P61:
+    id: P61
+    text: "Мне не нравится игрок"
+    file: p61_dont_like_player
+  P62:
+    id: P62
+    text: "По-моему, он мафия."
+    file: p62_in_my_opinion_mafia
+  P63:
+    id: P63
+    text: "Не нужно трогать игрока"
+    file: p63_no_need_to_touch
+  P64:
+    id: P64
+    text: "Он точно не мафия."
+    file: p64_definitely_not_mafia
+  P65:
+    id: P65
+    text: "Я верю, что он настоящий шериф."
+    file: p65_believe_real_sheriff
+  P66:
+    id: P66
+    text: "Я верю, что он настоящий доктор."
+    file: p66_believe_real_doctor
+
+  P67:
+    id: P67
+    text: "Мафия сделала свой выбор. Мафия засыпает."
+    file: p67_mafia_sleep
+  P68:
+    id: P68
+    text: "Дон засыпает."
+    file: p68_don_sleep
+  P69:
+    id: P69
+    text: "Шериф засыпает."
+    file: p69_sheriff_sleep
+  P70:
+    id: P70
+    text: "Доктор засыпает."
+    file: p70_doctor_sleep
 
 numbers:
   n01: "один"
@@ -205,3 +344,89 @@ music:
     file: m3_final
     generator: final
     seconds: 36
+  M10:
+    title: "Ночь — шериф"
+    file: m10_sheriff
+    generator: file
+    source: design/audio-previews/02-day.mp3
+    seconds: 43.5
+    loop: true
+    sourceStart: 2.5
+    crossfade: 1.5
+  M11:
+    title: "Голосование"
+    file: m11_vote
+    generator: file
+    source: design/audio-previews/01-night.mp3
+    seconds: 33.5
+    loop: true
+    sourceStart: 2.5
+    crossfade: 1.5
+  M12:
+    title: "Знакомство мафии"
+    file: m12_meet
+    generator: file
+    source: design/audio-previews/03-vote.mp3
+    seconds: 23.5
+    loop: true
+    sourceStart: 2.5
+    crossfade: 1.5
+  M13:
+    title: "Ход доктора"
+    file: m13_doctor
+    generator: file
+    source: design/audio-previews/04-last-word.mp3
+    seconds: 18.5
+    loop: true
+    sourceStart: 2.5
+    crossfade: 1.5
+  M14:
+    title: "Ход мафии"
+    file: m14_mafia
+    generator: file
+    source: design/audio-previews/06-mafia-win.mp3
+    seconds: 13.5
+    loop: true
+    sourceStart: 2.5
+    crossfade: 1.5
+  M15:
+    title: "Начало игры"
+    file: m15_intro
+    generator: file
+    source: design/audio-previews/07-intro.mp3
+    seconds: 15
+    loop: false
+  M16:
+    title: "День — тихо"
+    file: m16_day
+    generator: file
+    source: design/audio-previews/08-day-quiet.mp3
+    seconds: 43.5
+    loop: true
+    sourceStart: 2.5
+    crossfade: 1.5
+    targetLufs: -28
+  M17:
+    title: "Последнее слово — тихо"
+    file: m17_last_word
+    generator: file
+    source: design/audio-previews/09-last-word-quiet.mp3
+    seconds: 18.5
+    loop: true
+    sourceStart: 2.5
+    crossfade: 1.5
+    targetLufs: -30
+  M18:
+    title: "Победа города"
+    file: m18_city_win
+    generator: file
+    source: design/audio-previews/05-city-win.mp3
+    seconds: 20
+    loop: false
+  M19:
+    title: "Победа мафии"
+    file: m19_mafia_win
+    generator: file
+    source: design/audio-previews/06-mafia-win.mp3
+    seconds: 20
+    loop: false
