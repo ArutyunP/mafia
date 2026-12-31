@@ -6,8 +6,8 @@ import type { DomainEvent, GameState, NightPhase, NightResult, Phase } from './t
 export const DEFAULT_DURATIONS_MS: Record<Phase, number> = {
   lobby: 0,
   dealing: 3000,
-  /** Знакомство игроков после раздачи карт; длительность задаёт ведущий. */
-  greeting: 0,
+  /** Знакомство по очереди (turnMode): время на представление одного игрока. */
+  greeting: 30000,
   night: 0,
   morning: 0,
   day: 0,

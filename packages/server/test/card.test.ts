@@ -84,12 +84,12 @@ describe('карта роли и просмотры (шаг 3)', () => {
     expect(views.views.find((entry) => entry.playerId === player.playerId)?.lastMode).toBe('first');
   });
 
-  it('отклоняет повтор без разрешения ведущего', async () => {
+  it('этап 1.3.1: повтор открыт без разрешения ведущего', async () => {
     const player = lobby.players[1]!;
     await unwrap(revealCard(player.client, 'first', 800));
 
-    const error = await expectError(revealCard(player.client, 'repeat', 800), 'E_FORBIDDEN');
-    expect(error.message).toContain('Повторный просмотр не разрешён');
+    const second = await unwrap(revealCard(player.client, 'repeat', 800));
+    expect(second).toMatchObject({ mode: 'repeat', views: 2 });
   });
 
   it('разрешение ведущего уходит только запросившему игроку', async () => {
@@ -121,19 +121,15 @@ describe('карта роли и просмотры (шаг 3)', () => {
     expect(second.views).toBe(2);
   });
 
-  it('после трёх показов выдаёт E_CARD_LIMIT_REACHED', async () => {
+  it('этап 1.3.1: карту можно открывать больше трёх раз', async () => {
     const player = lobby.players[4]!;
     await unwrap(revealCard(player.client, 'first', 800));
 
-    for (let view = 2; view <= 3; view += 1) {
-      await unwrap(requestRepeat(player.client));
-      await unwrap(grantRepeat(lobby.host, player.playerId));
+    for (let view = 2; view <= 5; view += 1) {
       const revealed = await unwrap(revealCard(player.client, 'repeat', 800));
       expect(revealed.views).toBe(view);
+      expect(revealed.mode).toBe('repeat');
     }
-
-    await expectError(revealCard(player.client, 'repeat', 800), 'E_CARD_LIMIT_REACHED');
-    await expectError(requestRepeat(player.client), 'E_CARD_LIMIT_REACHED');
   });
 
   it('запрос повтора виден только ведущему', async () => {
@@ -175,7 +171,7 @@ describe('карта роли и просмотры (шаг 3)', () => {
     }
   });
 
-  it('после перезагрузки первый показ считается повтором и требует разрешения', async () => {
+  it('после перезагрузки карту можно открыть снова без разрешения', async () => {
     const player = lobby.players[7]!;
     await unwrap(revealCard(player.client, 'first', 800));
 
@@ -185,9 +181,9 @@ describe('карта роли и просмотры (шаг 3)', () => {
 
     const resumed = await unwrap(resumePlayer(again));
     expect(resumed.card?.views).toBe(1);
-    expect(resumed.card?.canRequest).toBe(true);
 
-    await expectError(revealCard(again, 'repeat', 800), 'E_FORBIDDEN');
+    const second = await unwrap(revealCard(again, 'repeat', 800));
+    expect(second).toMatchObject({ mode: 'repeat', views: 2 });
   });
 });
 

@@ -1,5 +1,7 @@
 import {
   applyCommand,
+  chatPhraseById,
+  chatPhraseText,
   DEFAULT_DURATIONS_MS,
   isMafiaRole,
   isNightPhase,
@@ -34,7 +36,9 @@ import type {
   NightResultPayload,
   PhaseChangedPayload,
   DayTimerPayload,
+  DayTurnPayload,
   DefensePayload,
+  GreetingTurnPayload,
   NominationsPayload,
   SpeechPayload,
   VoteCastPayload,
@@ -84,6 +88,10 @@ export interface GamePhaseEvent {
   lastWord: LastWordPayload | null;
   /** Таймер речи для ведущего; null — таймер не показывается. */
   dayTimer: DayTimerPayload | null;
+  /** Очередь знакомства (этап 1.3); null — знакомство без очереди. */
+  greeting: GreetingTurnPayload | null;
+  /** Очередь дневных ходов (этап 1.3); null — день без очереди. */
+  dayTurn: DayTurnPayload | null;
 }
 
 /** Снимок партии для серверного движка ботов. */
@@ -196,6 +204,8 @@ export class GameService {
           } else {
             this.advance(roomId, code, 'auto');
           }
+        } else if (state.phase === 'greeting' && state.greeting?.mode === 'intro') {
+          this.greetingTimeout(roomId, code);
         } else if (
           state.phase === 'defense' ||
           state.phase === 'vote_speech' ||
@@ -749,6 +759,164 @@ export class GameService {
     this.applyTransition(roomId, code, state, command, now, result, undefined, false);
   }
 
+  /**
+   * Этап 1.3 (Д-2): кнопка ведущего «Передать ход другому игроку» /
+   * «Общее обсуждение» в знакомстве. Таймер следующего игрока — из конфига.
+   */
+  greetingNext(roomId: string, code: string): PhaseChangedPayload {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
+    }
+    const state = this.stateFor(game);
+    const now = this.now();
+    const command: Command = {
+      type: 'greeting_next',
+      now,
+      deadlineAt: now + this.durationFor('greeting'),
+    };
+    const applied = applyCommand(state, command);
+    if (applied.error) {
+      throw new ServerError(applied.error.code, applied.error.message);
+    }
+    // applyTransition сам уведомляет слушателей (в т. ч. при той же фазе) и
+    // рассылает `greeting:turn` через onPhase — повторно не эмитим.
+    this.applyTransition(roomId, code, state, command, now, applied, undefined, false);
+    return this.payloadFor(this.stateFor(game));
+  }
+
+  /**
+   * Этап 1.3 (Д-6, Д-7): кнопка «Следующий» в дне. После последнего живого
+   * игрока игра сама переходит к оправданиям (или голосованию).
+   */
+  dayNext(roomId: string, code: string): PhaseChangedPayload {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
+    }
+    const state = this.stateFor(game);
+    if (state.phase !== 'day') {
+      throw new ServerError('E_NOT_YOUR_TURN', 'Команда доступна только в фазе дня');
+    }
+    const now = this.now();
+    const command: Command = { type: 'day_next', now };
+    const applied = applyCommand(state, command);
+    if (applied.error) {
+      throw new ServerError(applied.error.code, applied.error.message);
+    }
+    this.applyTransition(roomId, code, state, command, now, applied);
+    return this.payloadFor(this.stateFor(game));
+  }
+
+  /**
+   * Этап 1.3.1: игрок сам завершает свой ход в дне («Я выступил»), чтобы
+   * очередь пошла дальше без ожидания кнопки ведущего. Чужой ход завершить нельзя.
+   */
+  dayPass(roomId: string, code: string, playerId: string): PhaseChangedPayload {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
+    }
+    const state = this.stateFor(game);
+    if (state.phase !== 'day') {
+      throw new ServerError('E_NOT_YOUR_TURN', 'Команда доступна только в фазе дня');
+    }
+    if (state.dayTurn) {
+      const speakerId = state.dayTurn.speakers[state.dayTurn.speakerIndex];
+      if (!speakerId || speakerId !== playerId) {
+        throw new ServerError('E_NOT_YOUR_TURN', 'Сейчас ход другого игрока');
+      }
+    }
+    return this.dayNext(roomId, code);
+  }
+
+  /** Д-8/Д-9: фраза чата комнаты от игрока в его речь; боты получают её как реплику. */
+  speakPhrase(
+    roomId: string,
+    code: string,
+    playerId: string,
+    phraseId: string,
+    targetSeat: number | null,
+  ): SpeechPayload {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      throw new ServerError('E_NOT_FOUND', 'Активная партия не найдена');
+    }
+    const phrase = chatPhraseById(phraseId);
+    if (!phrase) {
+      throw new ServerError('E_TARGET_INVALID', 'Неизвестная фраза чата');
+    }
+    const state = this.stateFor(game);
+    let target: number | null = null;
+    if (phrase.target === 'required') {
+      if (targetSeat === null) {
+        throw new ServerError('E_TARGET_INVALID', 'Выберите игрока для этой фразы');
+      }
+      const player = state.players.find((item) => item.seat === targetSeat);
+      if (!player || !player.alive) {
+        throw new ServerError('E_TARGET_INVALID', 'Цель должна быть живым игроком');
+      }
+      if (player.id === playerId) {
+        throw new ServerError('E_TARGET_INVALID', 'Нельзя выбрать себя');
+      }
+      target = targetSeat;
+    }
+    const text = chatPhraseText(phrase, target);
+    const now = this.now();
+    const command: Command = {
+      type: 'speech',
+      actorId: playerId,
+      kind: phrase.kind,
+      targetSeat: target,
+      text,
+      phraseIds: [],
+      now,
+    };
+    const applied = applyCommand(state, command);
+    if (applied.error) {
+      throw new ServerError(applied.error.code, applied.error.message);
+    }
+    this.applyTransition(roomId, code, state, command, now, applied, undefined, false);
+    return {
+      seat: state.players.find((player) => player.id === playerId)?.seat ?? 0,
+      nick: state.players.find((player) => player.id === playerId)?.nick ?? '',
+      kind: phrase.kind,
+      targetSeat: target,
+      text,
+      phraseIds: [],
+      at: now,
+    };
+  }
+
+  /** Истёк таймер представления в знакомстве (Д-1): слово переходит дальше. */
+  private greetingTimeout(roomId: string, code: string): void {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return;
+    }
+    const state = this.stateFor(game);
+    if (state.phase !== 'greeting' || !state.greeting || state.greeting.mode !== 'intro') {
+      return;
+    }
+    const now = Math.max(this.now(), state.deadlineAt ?? 0);
+    const command: Command = { type: 'phase_timeout', now };
+    const applied = applyCommand(state, command);
+    if (applied.error) {
+      return;
+    }
+    // Следующему игроку — полный таймер представления.
+    if (applied.state.greeting?.mode === 'intro') {
+      applied.state.greeting.deadlineAt = now + this.durationFor('greeting');
+      applied.state.deadlineAt = applied.state.greeting.deadlineAt;
+      for (const event of applied.events) {
+        if (event.type === 'greeting_turn') {
+          event.payload.deadlineAt = applied.state.greeting.deadlineAt;
+        }
+      }
+    }
+    this.applyTransition(roomId, code, state, command, now, applied);
+  }
+
   /** Состояние и принятые ночные выборы для движка ботов. */
   botContext(roomId: string): BotContext | null {
     const game = this.options.gameRepo.findRunning(roomId);
@@ -1038,6 +1206,24 @@ export class GameService {
     return this.dayTimerPayload(this.stateFor(game));
   }
 
+  /** Очередь знакомства для реконнекта (этап 1.3, Д-1…Д-3). */
+  greetingTurnFor(roomId: string): GreetingTurnPayload | null {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return null;
+    }
+    return this.greetingPayload(this.stateFor(game));
+  }
+
+  /** Очередь дневных ходов для реконнекта (этап 1.3, Д-5…Д-7). */
+  dayTurnFor(roomId: string): DayTurnPayload | null {
+    const game = this.options.gameRepo.findRunning(roomId);
+    if (!game) {
+      return null;
+    }
+    return this.dayTurnPayload(this.stateFor(game));
+  }
+
   /** H-7: «следующий» (playerId=null) или выбранный вручную говорящий. */
   startDayTimer(roomId: string, code: string, playerId: string | null): DayTimerPayload | null {
     const game = this.options.gameRepo.findRunning(roomId);
@@ -1289,6 +1475,8 @@ export class GameService {
       defense: this.defensePayload(next),
       lastWord: this.lastWordPayload(next),
       dayTimer: this.dayTimerPayload(next),
+      greeting: this.greetingPayload(next),
+      dayTurn: this.dayTurnPayload(next),
     };
     for (const listener of this.listeners) {
       listener(event);
@@ -1310,6 +1498,10 @@ export class GameService {
     let desired: number | null;
     if (isNightPhase(state.phase)) {
       desired = now + this.durationFor(state.phase);
+    } else if (state.phase === 'greeting') {
+      // Д-1: время идёт только на представление текущего игрока.
+      desired =
+        state.greeting?.mode === 'intro' ? now + this.durationFor('greeting') : null;
     } else if (state.phase === 'defense') {
       desired = state.deadlineAt === null ? null : now + this.durationFor('defense');
     } else if (state.phase === 'vote_speech') {
@@ -1332,8 +1524,14 @@ export class GameService {
       return;
     }
     state.deadlineAt = desired;
+    if (state.greeting) {
+      state.greeting.deadlineAt = desired;
+    }
     for (const event of events) {
       if (event.type === 'phase_changed' && event.payload.phaseId === state.phaseId) {
+        event.payload.deadlineAt = desired;
+      }
+      if (event.type === 'greeting_turn') {
         event.payload.deadlineAt = desired;
       }
     }
@@ -1343,6 +1541,20 @@ export class GameService {
 
   private schedule(roomId: string, code: string, state: GameState): void {
     this.clearScheduled(roomId);
+    // Д-1: идёт время представления — по истечении слово переходит следующему.
+    if (state.phase === 'greeting' && state.greeting?.mode === 'intro' && state.deadlineAt !== null) {
+      const delay = Math.max(0, state.deadlineAt - this.now());
+      const timer = this.setTimer(() => {
+        this.timers.delete(roomId);
+        try {
+          this.greetingTimeout(roomId, code);
+        } catch {
+          // Знакомство уже перевели вручную — автоматический переход не нужен.
+        }
+      }, delay);
+      this.timers.set(roomId, timer);
+      return;
+    }
     // Таймер речи живёт по своему дедлайну и не связан с дедлайном фазы.
     if (state.phase === 'day' && state.dayTimer && !state.dayTimer.paused && !state.dayTimer.expired) {
       const delay = Math.max(0, state.dayTimer.endsAt - this.now());
@@ -1613,6 +1825,10 @@ export class GameService {
     if (phase === 'last_word') {
       return now + this.durationFor('last_word');
     }
+    if (phase === 'greeting') {
+      // Д-1: таймер знакомства ведёт очередь; без очереди (старый режим) — null.
+      return state.settings.turnMode ? now + this.durationFor('greeting') : null;
+    }
     if (phase === 'vote' && state.settings.votingMode === 'host') {
       return null;
     }
@@ -1655,9 +1871,58 @@ export class GameService {
         return this.options.timing.voteSpeechMs ?? DEFAULT_DURATIONS_MS.vote_speech;
       case 'last_word':
         return this.options.timing.lastWordMs ?? DEFAULT_DURATIONS_MS.last_word;
+      case 'greeting':
+        return this.options.timing.greetingMs ?? DEFAULT_DURATIONS_MS.greeting;
       default:
         return DEFAULT_DURATIONS_MS[phase];
     }
+  }
+
+  /** Очередь знакомства для рассылки и реконнекта (этап 1.3, Д-1…Д-3). */
+  private greetingPayload(state: GameState): GreetingTurnPayload | null {
+    const greeting = state.greeting;
+    if (state.phase !== 'greeting' || !greeting) {
+      return null;
+    }
+    const seatOf = (id: string | null): number | null =>
+      id === null ? null : state.players.find((player) => player.id === id)?.seat ?? null;
+    const speakerId = greeting.mode === 'intro' ? greeting.speakers[greeting.speakerIndex] ?? null : null;
+    const speaker = speakerId ? state.players.find((player) => player.id === speakerId) : undefined;
+    return {
+      roundNo: state.round,
+      mode: greeting.mode,
+      speakers: greeting.speakers
+        .map((id) => seatOf(id))
+        .filter((seat): seat is number => seat !== null),
+      speakerSeat: speaker?.seat ?? null,
+      speakerNick: speaker?.nick ?? null,
+      index: greeting.speakerIndex,
+      total: greeting.speakers.length,
+      deadlineAt: greeting.deadlineAt,
+    };
+  }
+
+  /** Очередь дневных ходов для рассылки и реконнекта (этап 1.3, Д-5…Д-7). */
+  private dayTurnPayload(state: GameState): DayTurnPayload | null {
+    const turn = state.dayTurn;
+    if (state.phase !== 'day' || !turn) {
+      return null;
+    }
+    const seatOf = (id: string | null): number | null =>
+      id === null ? null : state.players.find((player) => player.id === id)?.seat ?? null;
+    const speakerId = turn.speakers[turn.speakerIndex] ?? null;
+    const speaker = speakerId ? state.players.find((player) => player.id === speakerId) : undefined;
+    return {
+      roundNo: state.round,
+      speakers: turn.speakers
+        .map((id) => seatOf(id))
+        .filter((seat): seat is number => seat !== null),
+      speakerSeat: speaker?.seat ?? null,
+      speakerNick: speaker?.nick ?? null,
+      index: turn.speakerIndex,
+      total: turn.speakers.length,
+      isLast: turn.speakerIndex + 1 >= turn.speakers.length,
+    };
   }
 
   // ----- сборка payload'ов -----

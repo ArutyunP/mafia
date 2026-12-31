@@ -444,6 +444,7 @@ export class LobbyService {
         case 'revealEliminatedRole':
         case 'highlightAction':
         case 'vibration':
+        case 'turnMode':
           if (typeof value !== 'boolean') {
             throw new ServerError('E_SETTINGS_INVALID', `Поле ${key} должно быть boolean`);
           }

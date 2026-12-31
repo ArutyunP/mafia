@@ -4,8 +4,10 @@ import type {
   CardViewsPayload,
   Composition,
   DayTimerPayload,
+  DayTurnPayload,
   DefensePayload,
   ErrorPayload,
+  GreetingTurnPayload,
   GameFinishedPayload,
   HostActionsStatePayload,
   HostRoomSummary,
@@ -87,6 +89,8 @@ export function HostPage() {
   const [abortBusy, setAbortBusy] = useState(false);
   const [newRoomBusy, setNewRoomBusy] = useState(false);
   const [dayTimer, setDayTimer] = useState<DayTimerPayload | null>(null);
+  const [greetingTurn, setGreetingTurn] = useState<GreetingTurnPayload | null>(null);
+  const [dayTurn, setDayTurn] = useState<DayTurnPayload | null>(null);
   const [finished, setFinished] = useState<GameFinishedPayload | null>(null);
   const [newGameBusy, setNewGameBusy] = useState(false);
   const [advancing, setAdvancing] = useState(false);
@@ -125,6 +129,8 @@ export function HostPage() {
     setLastWord(null);
     setSpeeches([]);
     setDayTimer(null);
+    setGreetingTurn(null);
+    setDayTurn(null);
     setCardViews(null);
     audioEngine.stopVoice();
     audioEngine.stopMusic();
@@ -201,6 +207,8 @@ export function HostPage() {
       setLastWord(null);
       setSpeeches([]);
       setDayTimer(null);
+      setGreetingTurn(null);
+      setDayTurn(null);
       setCardViews(null);
       audioEngine.stopVoice();
       audioEngine.stopMusic();
@@ -235,6 +243,10 @@ export function HostPage() {
         }
         if (payload.phase !== 'day') {
           setDayTimer(null);
+          setDayTurn(null);
+        }
+        if (payload.phase !== 'greeting') {
+          setGreetingTurn(null);
         }
         // Озвучка подфазы и музыка (§4.6.2, §4.6.4).
         const scenario = phaseAudio(payload.phase, {
@@ -339,6 +351,33 @@ export function HostPage() {
         audioEngine.playSequence(payload.phraseIds, { gapMs: 120, duck: true });
       }
     });
+    const offGreetingTurn = socket.on('greeting:turn', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setGreetingTurn(payload);
+      // Д-1: в локальной игре голосом объявляет устройство ведущего; в remote — телефоны.
+      // Для первого игрока ждём, пока доиграет P23 «Знакомство».
+      if (
+        payload.mode === 'intro' &&
+        payload.speakerSeat !== null &&
+        roomRef.current?.settings.playMode !== 'remote'
+      ) {
+        const number = `n${String(payload.speakerSeat).padStart(2, '0')}`;
+        const delay = payload.index === 0 ? 8_200 : 0;
+        window.setTimeout(() => {
+          if (!cancelled) {
+            audioEngine.playSequence(['P14a', number], { gapMs: 120, duck: true });
+          }
+        }, delay);
+      }
+    });
+    const offDayTurn = socket.on('day:turn', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setDayTurn(payload);
+    });
     const offFinished = socket.on('game:finished', (payload) => {
       if (!cancelled) {
         setFinished(payload);
@@ -414,6 +453,8 @@ export function HostPage() {
       offDefense();
       offLastWord();
       offSpeech();
+      offGreetingTurn();
+      offDayTurn();
       offFinished();
       offAborted();
       offViews();
@@ -678,6 +719,38 @@ export function HostPage() {
     setAdvancing(true);
     setError(null);
     const result = await socket.hostNext();
+    setAdvancing(false);
+    if (result.ok) {
+      setPhaseInfo(result.data);
+    } else {
+      setError(result.error);
+    }
+  };
+
+  /** Этап 1.3 (Д-2): «Передать ход другому игроку» / «Общее обсуждение». */
+  const nextGreetingTurn = async (): Promise<void> => {
+    if (advancing) {
+      return;
+    }
+    setAdvancing(true);
+    setError(null);
+    const result = await socket.hostGreetingNext();
+    setAdvancing(false);
+    if (result.ok) {
+      setPhaseInfo(result.data);
+    } else {
+      setError(result.error);
+    }
+  };
+
+  /** Этап 1.3 (Д-6, Д-7): «Следующий» в дне; после последнего — оправдания. */
+  const nextDayTurn = async (): Promise<void> => {
+    if (advancing) {
+      return;
+    }
+    setAdvancing(true);
+    setError(null);
+    const result = await socket.hostDayNext();
     setAdvancing(false);
     if (result.ok) {
       setPhaseInfo(result.data);
@@ -975,6 +1048,9 @@ export function HostPage() {
             speeches={speeches}
             dayTimer={dayTimer}
             dayTimerSec={room.settings.dayTimerSec}
+            greetingTurn={greetingTurn}
+            dayTurn={dayTurn}
+            turnMode={room.settings.turnMode !== false}
             seatNicks={seatNicks}
             timerBusy={timerBusy}
             abortBusy={abortBusy}
@@ -991,6 +1067,8 @@ export function HostPage() {
             error={error}
             onDismissError={() => setError(null)}
             onNext={() => void startNight()}
+            onGreetingNext={() => void nextGreetingTurn()}
+            onDayNext={() => void nextDayTurn()}
             onHostVote={(roundNo, ballots) => void submitHostVote(roundNo, ballots)}
             onCloseVote={(roundNo) => void closeVoteNow(roundNo)}
             onDayTimerStart={() => void startDayTimer()}

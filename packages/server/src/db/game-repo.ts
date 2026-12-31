@@ -448,10 +448,88 @@ export class GameRepository {
         return pending;
       }, false),
       dayTimer: dayState.timer,
+      greeting: this.restoreGreeting(current.phase, current.roundNo, events, players),
+      dayTurn: this.restoreDayTurn(current.phase, current.roundNo, events, players),
       dayLastSpeakerId: dayState.lastSpeakerId,
       doctorLastTargetId: row.doctor_last_target_id,
       doctorLastRound: row.doctor_last_round,
       log: events,
+    };
+  }
+
+  /** Очередь знакомства после рестарта: последнее событие `greeting_turn` фазы (Д-1). */
+  private restoreGreeting(
+    phase: Phase,
+    roundNo: number,
+    events: readonly DomainEvent[],
+    players: readonly GamePlayer[],
+  ): GameState['greeting'] {
+    if (phase !== 'greeting') {
+      return null;
+    }
+    const event = [...events]
+      .reverse()
+      .find(
+        (item) =>
+          item.type === 'greeting_turn' &&
+          item.phase === 'greeting' &&
+          item.round === roundNo &&
+          Array.isArray(item.payload.speakers),
+      );
+    if (!event) {
+      return null;
+    }
+    const seatToId = new Map(players.map((player) => [player.seat, player.id]));
+    const speakers = (event.payload.speakers as unknown[])
+      .map((seat) => (typeof seat === 'number' ? seatToId.get(seat) : undefined))
+      .filter((id): id is string => id !== undefined);
+    if (speakers.length === 0) {
+      return null;
+    }
+    const mode = event.payload.mode;
+    const index = typeof event.payload.index === 'number' ? event.payload.index : 0;
+    return {
+      mode: mode === 'ready' || mode === 'discussion' ? mode : 'intro',
+      speakers,
+      speakerIndex: Math.min(Math.max(0, index), speakers.length - 1),
+      deadlineAt:
+        typeof event.payload.deadlineAt === 'number' ? event.payload.deadlineAt : null,
+    };
+  }
+
+  /** Очередь дневных ходов после рестарта: последнее событие `day_turn` фазы (Д-6). */
+  private restoreDayTurn(
+    phase: Phase,
+    roundNo: number,
+    events: readonly DomainEvent[],
+    players: readonly GamePlayer[],
+  ): GameState['dayTurn'] {
+    if (phase !== 'day') {
+      return null;
+    }
+    const event = [...events]
+      .reverse()
+      .find(
+        (item) =>
+          item.type === 'day_turn' &&
+          item.phase === 'day' &&
+          item.round === roundNo &&
+          Array.isArray(item.payload.speakers),
+      );
+    if (!event) {
+      return null;
+    }
+    const seatToId = new Map(players.map((player) => [player.seat, player.id]));
+    const speakers = (event.payload.speakers as unknown[])
+      .map((seat) => (typeof seat === 'number' ? seatToId.get(seat) : undefined))
+      .filter((id): id is string => id !== undefined);
+    if (speakers.length === 0) {
+      return null;
+    }
+    const index = typeof event.payload.index === 'number' ? event.payload.index : 0;
+    return {
+      speakers,
+      speakerIndex: Math.min(Math.max(0, index), speakers.length - 1),
     };
   }
 

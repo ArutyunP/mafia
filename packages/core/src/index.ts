@@ -7,3 +7,4 @@ export * from './night.js';
 export * from './vote.js';
 export * from './victory.js';
 export * from './game.js';
+export * from './chat-phrases.js';

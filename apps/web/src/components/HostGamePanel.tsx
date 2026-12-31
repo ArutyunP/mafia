@@ -1,8 +1,10 @@
 import type {
   CardViewsPayload,
   DayTimerPayload,
+  DayTurnPayload,
   DefensePayload,
   ErrorPayload,
+  GreetingTurnPayload,
   HostActionRecommendation,
   HostActionsStatePayload,
   HostVoteBallot,
@@ -46,6 +48,12 @@ interface HostGamePanelProps {
   speeches?: SpeechPayload[];
   dayTimer: DayTimerPayload | null;
   dayTimerSec: number;
+  /** Этап 1.3: очередь знакомства и очередь дневных ходов. */
+  greetingTurn?: GreetingTurnPayload | null;
+  dayTurn?: DayTurnPayload | null;
+  turnMode?: boolean;
+  onGreetingNext?: () => void;
+  onDayNext?: () => void;
   seatNicks: Record<number, string>;
   timerBusy: boolean;
   abortBusy?: boolean;
@@ -162,6 +170,11 @@ export function HostGamePanel({
   speeches = [],
   dayTimer,
   dayTimerSec,
+  greetingTurn = null,
+  dayTurn = null,
+  turnMode = true,
+  onGreetingNext,
+  onDayNext,
   seatNicks,
   timerBusy,
   abortBusy = false,
@@ -186,13 +199,15 @@ export function HostGamePanel({
   const [phraseId, setPhraseId] = useState('P12');
   const [confirmingAbort, setConfirmingAbort] = useState(false);
   const deadlineAt =
-    phase?.phase === 'defense' && defense !== null
-      ? defense.deadlineAt
-      : phase?.phase === 'vote_speech' && voteSpeech !== null
-        ? voteSpeech.deadlineAt
-        : phase?.phase === 'last_word' && lastWord !== null
-          ? lastWord.deadlineAt
-          : (phase?.deadlineAt ?? null);
+    phase?.phase === 'greeting' && greetingTurn !== null
+      ? greetingTurn.deadlineAt
+      : phase?.phase === 'defense' && defense !== null
+        ? defense.deadlineAt
+        : phase?.phase === 'vote_speech' && voteSpeech !== null
+          ? voteSpeech.deadlineAt
+          : phase?.phase === 'last_word' && lastWord !== null
+            ? lastWord.deadlineAt
+            : (phase?.deadlineAt ?? null);
   const remaining = useCountdown(deadlineAt);
   const pending = cardViews?.views.filter((entry) => entry.pendingRequest) ?? [];
   const isActionPhase = phase !== null && ACTION_PHASES.includes(phase.phase);
@@ -208,6 +223,8 @@ export function HostGamePanel({
   const title = phase ? (HOST_TITLES[phase.phase] ?? phaseLabel(phase.phase)) : 'Партия идёт';
   const voteReady =
     phase?.phase === 'vote' && voteState !== null && voteState.closed === true;
+  const dayTurnNext =
+    phase?.phase === 'day' && turnMode && dayTurn !== null && !dayTurn.isLast;
   const canAdvance =
     phase !== null &&
     (phase.phase === 'dealing' ||
@@ -245,10 +262,77 @@ export function HostGamePanel({
 
         {phase?.phase === 'greeting' && (
           <div className="host-greeting" aria-live="polite">
-            <p className="hint">
-              Игроки представляются по порядку мест: называют номер, имя и пару слов о себе.
-              Когда все представятся, начните первую ночь.
-            </p>
+            {greetingTurn ? (
+              <>
+                {greetingTurn.mode === 'intro' ? (
+                  <>
+                    <p className="day-speaker" role="status">
+                      {greetingTurn.speakerSeat === null
+                        ? 'Ожидаем выступающего'
+                        : `Представляется игрок №${greetingTurn.speakerSeat}${
+                            greetingTurn.speakerNick ? ` — ${greetingTurn.speakerNick}` : ''
+                          }`}
+                      {greetingTurn.total > 0
+                        ? ` · ${greetingTurn.index + 1} из ${greetingTurn.total}`
+                        : ''}
+                    </p>
+                    {greetingTurn.deadlineAt !== null && (
+                      <p className="phase-line">
+                        <span className="phase-timer" role="timer">
+                          Осталось: {remaining} с
+                        </span>
+                      </p>
+                    )}
+                    <p className="hint">
+                      Игрок называет свой номер и пару слов о себе. По истечении времени слово
+                      перейдёт следующему; кнопка «Передать ход» делает это сразу. «Начать первую
+                      ночь» можно нажать в любой момент.
+                    </p>
+                    {onGreetingNext && (
+                      <button
+                        type="button"
+                        className="button button-secondary button-large"
+                        onClick={onGreetingNext}
+                        disabled={advancing}
+                      >
+                        Передать ход другому игроку
+                      </button>
+                    )}
+                  </>
+                ) : greetingTurn.mode === 'ready' ? (
+                  <>
+                    <p className="day-speaker" role="status">
+                      Все представились — можно начинать общее обсуждение.
+                    </p>
+                    {onGreetingNext && (
+                      <button
+                        type="button"
+                        className="button button-secondary button-large"
+                        onClick={onGreetingNext}
+                        disabled={advancing}
+                      >
+                        Общее обсуждение
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p className="day-speaker" role="status">
+                      Общее обсуждение
+                    </p>
+                    <p className="hint">
+                      Боты могут высказать подозрение по поводу речей других игроков. Когда
+                      обсуждение закончится, нажмите «Начать первую ночь».
+                    </p>
+                  </>
+                )}
+              </>
+            ) : (
+              <p className="hint">
+                Игроки представляются по порядку мест: называют номер, имя и пару слов о себе.
+                Когда все представятся, начните первую ночь.
+              </p>
+            )}
             {Object.keys(seatNicks).length > 0 && (
               <ul className="views-list host-greeting-list">
                 {Object.entries(seatNicks)
@@ -258,6 +342,18 @@ export function HostGamePanel({
                     <li key={entry.seat} className="views-row">
                       <span className="views-seat">№{entry.seat}</span>
                       <span className="views-nick">{entry.nick}</span>
+                      <span className="views-count">
+                        {greetingTurn?.mode === 'intro'
+                          ? greetingTurn.speakerSeat === entry.seat
+                            ? 'говорит'
+                            : (greetingTurn.speakers.indexOf(entry.seat) >= 0 &&
+                                greetingTurn.speakers.indexOf(entry.seat) < greetingTurn.index)
+                              ? 'выступил'
+                              : 'ждёт'
+                          : greetingTurn && greetingTurn.speakers.includes(entry.seat)
+                            ? 'выступил'
+                            : ''}
+                      </span>
                     </li>
                   ))}
               </ul>
@@ -392,11 +488,29 @@ export function HostGamePanel({
         {phase?.phase === 'day' && (
           <div className="host-day" aria-live="polite">
             <h2>День</h2>
-            <p className="hint">
-              Идёт обсуждение. Игроки выставляют кандидатов на голосование. Когда город готов,
-              нажмите «Начать оправдания» — выставленные скажут по 30 секунд, — или сразу
-              «Начать голосование», если никто никого не выставил.
-            </p>
+            {dayTurn ? (
+              <>
+                <p className="day-speaker" role="status">
+                  {dayTurn.speakerSeat === null
+                    ? 'Ожидаем говорящего'
+                    : `Говорит игрок №${dayTurn.speakerSeat}${
+                        dayTurn.speakerNick ? ` — ${dayTurn.speakerNick}` : ''
+                      }`}
+                  {dayTurn.total > 0 ? ` · ход ${dayTurn.index + 1} из ${dayTurn.total}` : ''}
+                </p>
+                <p className="hint">
+                  В свой ход игрок высказывается, бот произносит подозрение и анализ, затем игрок
+                  выставляет кандидатов. Кнопка «Следующий» передаёт слово дальше. После
+                  последнего живого игрока игра сама перейдёт к оправданиям выставленных.
+                </p>
+              </>
+            ) : (
+              <p className="hint">
+                Идёт обсуждение. Игроки выставляют кандидатов на голосование. Когда город готов,
+                нажмите «Начать оправдания» — выставленные скажут по 30 секунд, — или сразу
+                «Начать голосование», если никто никого не выставил.
+              </p>
+            )}
             {nominations && nominations.candidates.length > 0 ? (
               <>
                 <p>
@@ -538,7 +652,8 @@ export function HostGamePanel({
 
         {phase &&
           speeches.length > 0 &&
-          (phase.phase === 'day' ||
+          (phase.phase === 'greeting' ||
+            phase.phase === 'day' ||
             phase.phase === 'defense' ||
             phase.phase === 'vote' ||
             phase.phase === 'vote_speech' ||
@@ -593,7 +708,13 @@ export function HostGamePanel({
           <button
             type="button"
             className="button button-primary button-large"
-            onClick={onNext}
+            onClick={() => {
+              if (dayTurnNext && onDayNext) {
+                onDayNext();
+              } else {
+                onNext();
+              }
+            }}
             disabled={advancing}
           >
             {advancing
@@ -609,9 +730,13 @@ export function HostGamePanel({
                     : phase?.phase === 'morning'
                       ? 'Перейти к дню'
                       : phase?.phase === 'day'
-                        ? nominations !== null && nominations.candidates.length > 0
-                          ? 'Начать оправдания'
-                          : 'Начать голосование'
+                        ? turnMode && dayTurn !== null
+                          ? dayTurn.isLast
+                            ? 'Начать оправдание'
+                            : 'Следующий'
+                          : nominations !== null && nominations.candidates.length > 0
+                            ? 'Начать оправдания'
+                            : 'Начать голосование'
                         : phase?.phase === 'defense'
                           ? defense !== null && defense.speakerIndex + 1 < defense.total
                             ? 'Следующий выступающий'
@@ -688,17 +813,13 @@ export function HostGamePanel({
               <li key={entry.playerId} className="views-row">
                 <span className="views-seat">№{entry.seat}</span>
                 <span className="views-nick">{entry.nick}</span>
-                <span className="views-count">
-                  {entry.views} из {cardViews.limit}
-                </span>
+                <span className="views-count">{entry.views}</span>
                 <span className={entry.pendingRequest ? 'views-status is-pending' : 'views-status'}>
                   {entry.pendingRequest
                     ? 'просит повтор'
                     : entry.views === 0
                       ? 'не открывал'
-                      : entry.views >= cardViews.limit
-                        ? 'лимит'
-                        : 'просмотрел(а)'}
+                      : 'просмотрел(а)'}
                 </span>
                 {entry.pendingRequest && (
                   <span className="views-actions">

@@ -75,9 +75,29 @@ function computeBeliefs(state: GameState, observer?: GamePlayer): Map<number, nu
       }
     }
     if (event.type !== 'player_speech') continue;
-    if (p.kind === 'accuse_suspicious') notePressure(p.seat, p.targetSeat, event.seq);
-    if (p.kind === 'accuse_suspicious' && typeof p.targetSeat === 'number' && known.has(p.targetSeat)) {
+    // Обвинения ботов и фразы чата комнаты (Д-9): «я думаю, что мафия — игрок N».
+    const accuses =
+      p.kind === 'accuse_suspicious' || p.kind === 'chat_accuse' || p.kind === 'greeting_suspicion';
+    if (accuses) notePressure(p.seat, p.targetSeat, event.seq);
+    if (accuses && typeof p.targetSeat === 'number' && known.has(p.targetSeat)) {
       add(p.seat, known.get(p.targetSeat) ? -0.3 : 0.2);
+    }
+    // Поддержка или защита игрока (в том числе фразами чата) — слабый сигнал.
+    const supports =
+      p.kind === 'chat_support' ||
+      p.kind === 'defend_ally' ||
+      p.kind === 'support_sheriff' ||
+      p.kind === 'support_doctor' ||
+      p.kind === 'chat_defend';
+    const supportTarget = p.kind === 'chat_defend' ? p.seat : p.targetSeat;
+    if (
+      supports &&
+      typeof p.seat === 'number' &&
+      typeof supportTarget === 'number' &&
+      supportTarget !== p.seat &&
+      known.has(supportTarget)
+    ) {
+      add(p.seat, known.get(supportTarget) ? -0.15 : 0.15);
     }
   }
   for (const [seat, weight] of pressureOnClaimants) add(seat, weight);

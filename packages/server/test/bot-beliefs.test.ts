@@ -89,4 +89,37 @@ describe('Вероятности ботов', () => {
     expect(conflict.get(speaker.seat)!).toBeGreaterThan(first.get(speaker.seat)!);
     expect(conflict.get(target.seat)!).toBeLessThan(first.get(target.seat)!);
   });
+
+  it('учитывает ролевое заявление игрока из чата комнаты (Д-8)', () => {
+    const state = game();
+    const observer = state.players.find((p) => p.role === 'civilian')!;
+    const speaker = state.players.find((p) => p.id !== observer.id)!;
+    const target = state.players.find((p) => p.id !== observer.id && p.id !== speaker.id)!;
+    const before = mafiaBeliefs(state, observer).get(target.seat)!;
+    // Игрок выбрал фразу «Я шериф: игрок — мафия» (вид sheriff_found_mafia).
+    state.log.push({
+      seq: ++state.seq, round: 1, phase: 'defense', type: 'player_speech',
+      visibility: 'all',
+      payload: { seat: speaker.seat, kind: 'sheriff_found_mafia', targetSeat: target.seat, phraseIds: [] },
+    });
+    expect(mafiaBeliefs(state, observer).get(target.seat)!).toBeGreaterThan(before);
+  });
+
+  it('обвинение в чате против изгнанного мирного повышает подозрение автора', () => {
+    const state = game();
+    const observer = state.players.find((p) => p.role === 'civilian')!;
+    const speaker = state.players.find((p) => p.id !== observer.id && p.role !== 'civilian')!;
+    const victim = state.players.find((p) => p.id !== observer.id && p.id !== speaker.id)!;
+    state.log.push({
+      seq: ++state.seq, round: 1, phase: 'vote', type: 'player_eliminated',
+      visibility: 'all', payload: { seat: victim.seat, role: 'civilian', cause: 'vote' },
+    });
+    const before = mafiaBeliefs(state, observer).get(speaker.seat)!;
+    state.log.push({
+      seq: ++state.seq, round: 2, phase: 'day', type: 'player_speech',
+      visibility: 'all',
+      payload: { seat: speaker.seat, kind: 'chat_accuse', targetSeat: victim.seat, phraseIds: [] },
+    });
+    expect(mafiaBeliefs(state, observer).get(speaker.seat)!).toBeGreaterThanOrEqual(before);
+  });
 });

@@ -56,6 +56,8 @@ export interface Settings {
   revealEliminatedRole: boolean;
   highlightAction: boolean;
   vibration: boolean;
+  /** Этап 1.3 (Д-2, Д-6): знакомство и день идут по очереди ходов. */
+  turnMode?: boolean;
 }
 
 /** Игрок в лобби до старта партии. */
@@ -101,7 +103,17 @@ export type SpeechKind =
   | 'accuse_suspicious'
   | 'defend_ally'
   | 'support_sheriff'
-  | 'support_doctor';
+  | 'support_doctor'
+  | 'greeting_intro'
+  | 'greeting_suspicion'
+  | 'analyze_suspicious'
+  | 'chat_defend'
+  | 'chat_accuse'
+  | 'chat_assert'
+  | 'chat_analyze'
+  | 'chat_doubt'
+  | 'chat_support'
+  | 'chat_other';
 
 /** Состав ролей; `mafia` — общее число чёрных, включая дона (§4.2.2). */
 export interface Composition {
@@ -211,6 +223,23 @@ export interface VoteSpeech {
   doubleExile: boolean;
 }
 
+/** Фаза знакомства по очереди (этап 1.3, Д-1…Д-3). */
+export interface GreetingState {
+  /** intro — представляются по очереди; ready — все выступили; discussion — общее обсуждение. */
+  mode: 'intro' | 'ready' | 'discussion';
+  /** Идентификаторы всех игроков по возрастанию мест. */
+  speakers: string[];
+  speakerIndex: number;
+  deadlineAt: number | null;
+}
+
+/** Очередь дневных ходов (этап 1.3, Д-5…Д-7). */
+export interface DayTurn {
+  /** Идентификаторы живых игроков на входе в день, по возрастанию мест. */
+  speakers: string[];
+  speakerIndex: number;
+}
+
 /** Таймер речи одного игрока (§4.1.8, Д-Т1…Д-Т7). */
 export interface DayTimer {
   speakerId: string;
@@ -252,6 +281,10 @@ export interface GameState {
   doubleExilePending: boolean;
   /** Идёт ли таймер речи; null — не запущен или остановлен. */
   dayTimer: DayTimer | null;
+  /** Знакомство по очереди; null — идёт не по правилам turnMode. */
+  greeting: GreetingState | null;
+  /** Очередь дневных ходов; null — день без очереди (старый режим). */
+  dayTurn: DayTurn | null;
   /** Последний говорящий — для порядка «следующий по кругу» (Д-Т2). */
   dayLastSpeakerId: string | null;
   doctorLastTargetId: string | null;
@@ -296,7 +329,9 @@ export type DomainEventType =
   | 'host_resume'
   | 'day_timer_started'
   | 'day_timer_stopped'
-  | 'day_timer_expired';
+  | 'day_timer_expired'
+  | 'greeting_turn'
+  | 'day_turn';
 
 /** Событие журнала. `seq` монотонен в рамках партии (М-2). */
 export interface DomainEvent {
@@ -339,6 +374,8 @@ export type Command =
       phraseIds: string[];
       now?: number;
     }
+  | { type: 'greeting_next'; now?: number; deadlineAt?: number | null }
+  | { type: 'day_next'; now?: number; deadlineAt?: number | null }
   | { type: 'finish'; winner?: 'city' | 'mafia' }
   | { type: 'abort' };
 

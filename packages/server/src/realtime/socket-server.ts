@@ -239,6 +239,14 @@ export function registerSocketHandlers(
       if (dayTimer) {
         socket.emit('day:timer', dayTimer);
       }
+      const greeting = gameService.greetingTurnFor(resumed.room.id);
+      if (greeting) {
+        socket.emit('greeting:turn', greeting);
+      }
+      const dayTurn = gameService.dayTurnFor(resumed.room.id);
+      if (dayTurn) {
+        socket.emit('day:turn', dayTurn);
+      }
       const views = cardService.viewsForHost(resumed.room.id);
       if (views) {
         socket.emit('host:card_views', views);
@@ -328,6 +336,14 @@ export function registerSocketHandlers(
       const dayTimer = gameService.dayTimerFor(resumed.room.id);
       socket.emit('day:speaker', { speakerSeat: dayTimer?.speakerSeat ?? null });
     }
+    const greeting = gameService.greetingTurnFor(resumed.room.id);
+    if (greeting) {
+      socket.emit('greeting:turn', greeting);
+    }
+    const dayTurn = gameService.dayTurnFor(resumed.room.id);
+    if (dayTurn) {
+      socket.emit('day:turn', dayTurn);
+    }
     const final = gameService.finalPayloadFor(resumed.room.id);
     if (final) {
       socket.emit('game:finished', final);
@@ -337,9 +353,22 @@ export function registerSocketHandlers(
 
   // Смена фазы: широковещательный `phase:changed`, адресные опции действия,
   // прогресс и итог ночи — только ведущему, публичные итоги — всем.
-  gameService.onPhase(({ roomId, code, announce, payload, mafiaTeam, publicEvents, actionOptions, hostActions, nightResult, voteState, voteSpeech, nominations, defense, lastWord, dayTimer }) => {
+  gameService.onPhase(({ roomId, code, announce, payload, mafiaTeam, publicEvents, actionOptions, hostActions, nightResult, voteState, voteSpeech, nominations, defense, lastWord, dayTimer, greeting, dayTurn }) => {
     if (announce) {
       io.to(code).emit('phase:changed', payload);
+    }
+    // Ход знакомства/дня рассылаем только когда он действительно сменился
+    // (событие greeting_turn/day_turn) либо при входе в фазу: иначе каждое
+    // действие в фазе повторно запускало озвучку на устройствах.
+    const greetingChanged =
+      announce || publicEvents.some((event) => event.type === 'greeting_turn');
+    const dayTurnChanged =
+      announce || publicEvents.some((event) => event.type === 'day_turn');
+    if (greeting && greetingChanged) {
+      io.to(code).emit('greeting:turn', greeting);
+    }
+    if (dayTurn && dayTurnChanged) {
+      io.to(code).emit('day:turn', dayTurn);
     }
     if (mafiaTeam) {
       for (const [playerId, team] of mafiaTeam) {
@@ -805,6 +834,64 @@ export function registerSocketHandlers(
       void run(socket, ack, () => {
         const session = requireHost(socket);
         return gameService.next(session.roomId, session.code);
+      });
+    });
+
+    // Этап 1.3 (Д-2): «Передать ход другому игроку» / «Общее обсуждение».
+    socket.on('host:greeting_next', (ack) => {
+      void run(socket, ack, () => {
+        const session = requireHost(socket);
+        return gameService.greetingNext(session.roomId, session.code);
+      });
+    });
+
+    // Этап 1.3 (Д-6, Д-7): «Следующий» в дне; после последнего — оправдания.
+    socket.on('host:day_next', (ack) => {
+      void run(socket, ack, () => {
+        const session = requireHost(socket);
+        return gameService.dayNext(session.roomId, session.code);
+      });
+    });
+
+    // Этап 1.3.1: игрок сам завершает свой дневной ход.
+    socket.on('day:pass', (ack) => {
+      void run(socket, ack, () => {
+        const session = requirePlayer(socket);
+        return gameService.dayPass(session.roomId, session.code, session.playerId);
+      });
+    });
+
+    // Этап 1.3 (Д-8, Д-9): фраза чата комнаты в свою речь.
+    socket.on('speech:phrase', (payload, ack) => {
+      void run(socket, ack, () => {
+        const session = requirePlayer(socket);
+        if (!isRecord(payload) || typeof payload.phraseId !== 'string') {
+          throw new ServerError('E_TARGET_INVALID', 'Ожидается phraseId и targetSeat');
+        }
+        const targetSeat = payload.targetSeat;
+        if (
+          targetSeat !== null &&
+          targetSeat !== undefined &&
+          (typeof targetSeat !== 'number' || !Number.isInteger(targetSeat) || targetSeat < 1)
+        ) {
+          throw new ServerError('E_TARGET_INVALID', 'Цель — номер живого игрока');
+        }
+        return gameService.speakPhrase(
+          session.roomId,
+          session.code,
+          session.playerId,
+          payload.phraseId,
+          targetSeat === undefined ? null : targetSeat,
+        );
+      });
+    });
+
+    // Этап 1.3 (Д-10): игрок сам запрашивает свои опции ночного действия,
+    // если push-событие потерялось — интерфейс обновляется без перезагрузки.
+    socket.on('action:state', (ack) => {
+      void run(socket, ack, () => {
+        const session = requirePlayer(socket);
+        return gameService.actionOptionsFor(session.roomId, session.playerId);
       });
     });
 

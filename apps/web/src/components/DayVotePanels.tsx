@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type {
+  DayTurnPayload,
   DefensePayload,
   MorningResultPayload,
   NominationsPayload,
@@ -18,10 +19,17 @@ interface DayPanelProps {
   morning: MorningResultPayload | null;
   /** Номер говорящего от `day:speaker`; отсчёта на телефоне нет (Д-Т7). */
   speakerSeat: number | null;
+  /** Очередь дневных ходов (этап 1.3, Д-5…Д-7); null — день без очереди. */
+  dayTurn?: DayTurnPayload | null;
+  mySeat?: number | null;
+  /** Этап 1.3.1: говорящий сам завершает свой ход и передаёт слово дальше. */
+  onPass?: () => void;
 }
 
 /** P-8: день, итог ночи по номеру и напоминание своей роли. */
-export function DayPanel({ roundNo, role, morning, speakerSeat }: DayPanelProps) {
+export function DayPanel({ roundNo, role, morning, speakerSeat, dayTurn = null, mySeat = null, onPass }: DayPanelProps) {
+  const turnSeat = dayTurn?.speakerSeat ?? null;
+  const isMyTurn = dayTurn !== null && mySeat !== null && turnSeat === mySeat;
   return (
     <section className="panel day-panel" aria-labelledby="day-title">
       <p className="eyebrow">День {roundNo}</p>
@@ -33,16 +41,39 @@ export function DayPanel({ roundNo, role, morning, speakerSeat }: DayPanelProps)
             : `Этой ночью погиб игрок №${morning.killedSeat}.`}
         </p>
       )}
-      {speakerSeat !== null && (
+      {dayTurn !== null ? (
         <p className="day-speaker" role="status">
-          Говорит игрок №{speakerSeat}
+          {isMyTurn
+            ? `Ваш ход: представьтесь, выскажитесь и выставьте кандидатов · ${dayTurn.index + 1} из ${dayTurn.total}`
+            : turnSeat !== null
+              ? `Говорит игрок №${turnSeat}${dayTurn.speakerNick ? ` — ${dayTurn.speakerNick}` : ''} · ${dayTurn.index + 1} из ${dayTurn.total}`
+              : 'Ожидаем говорящего'}
         </p>
+      ) : (
+        speakerSeat !== null && (
+          <p className="day-speaker" role="status">
+            Говорит игрок №{speakerSeat}
+          </p>
+        )
+      )}
+      {isMyTurn && onPass && (
+        <button
+          type="button"
+          className="button button-primary button-large"
+          onClick={onPass}
+        >
+          Я выступил — передать слово
+        </button>
       )}
       <p className="day-role">
         Ваша роль: <strong>{ROLE_NAMES[role]}</strong>
       </p>
       <p className="hint">{ROLE_HINTS[role]}</p>
-      <p className="hint">Голосование начнёт ведущий, когда обсуждение закончится.</p>
+      <p className="hint">
+        {dayTurn !== null
+          ? 'Слово переходит по очереди. Когда выступят все живые игроки, начнутся оправдания выставленных.'
+          : 'Голосование начнёт ведущий, когда обсуждение закончится.'}
+      </p>
     </section>
   );
 }
@@ -565,8 +596,10 @@ export function EliminatedPanel({ eliminated }: EliminatedPanelProps) {
   return (
     <section className="panel eliminated-panel" aria-labelledby="eliminated-title">
       <p className="eyebrow">Вы выбыли</p>
-      <h2 id="eliminated-title">Наблюдайте за партией</h2>
-      <p>{reason}</p>
+      <h2 id="eliminated-title" className="eliminated-title">
+        Вы выбыли и наблюдайте за игрой
+      </h2>
+      <p className="eliminated-reason">{reason}</p>
       {eliminated.role !== undefined && (
         <p className="day-role">
           Ваша роль: <strong>{ROLE_NAMES[eliminated.role]}</strong>

@@ -31,6 +31,8 @@ export const DEFAULT_LIMITS: LimitSettings = {
 export interface GameTimingSettings {
   /** Минимальная доля подфазы до ручного перехода ведущего. */
   nightRoleMinFraction?: number;
+  /** Этап 1.3 (Д-1): время представления одного игрока в знакомстве, мс. */
+  greetingMs?: number;
   /** `night_intro` до автоматического перехода в `mafia_meet`. */
   nightIntroMs: number;
   /** Окно знакомства мафии: экран «свои» скрывается по дедлайну. */
@@ -58,6 +60,7 @@ export interface GameTimingSettings {
 }
 
 export const DEFAULT_GAME_TIMING: GameTimingSettings = {
+  greetingMs: 30_000,
   nightIntroMs: 8000,
   mafiaMeetMs: 20000,
   mafiaShotMs: 45_000,

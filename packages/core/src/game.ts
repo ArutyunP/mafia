@@ -52,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   revealEliminatedRole: false,
   highlightAction: true,
   vibration: false,
+  turnMode: false,
 };
 
 interface PhaseTiming {
@@ -177,6 +178,8 @@ export function createGame(input: CreateGameInput): GameState {
     lastWord: null,
     doubleExilePending: false,
     dayTimer: null,
+    greeting: null,
+    dayTurn: null,
     dayLastSpeakerId: null,
     doctorLastTargetId: null,
     doctorLastRound: null,
@@ -262,6 +265,8 @@ function finishGame(state: GameState, out: DomainEvent[], winner: Winner): void 
   state.phaseId = phaseIdFor(state.gameId, state.round, 'finished');
   state.deadlineAt = null;
   state.dayTimer = null;
+  state.greeting = null;
+  state.dayTurn = null;
   state.lastWord = null;
   emitEvent(
     state,
@@ -288,7 +293,83 @@ function startNight(state: GameState, out: DomainEvent[], round: number, timing:
   state.vote = null;
   state.voteSpeech = null;
   state.lastWord = null;
+  state.greeting = null;
+  state.dayTurn = null;
   enterPhase(state, out, 'night_intro', timing);
+}
+
+/** Игроки в порядке мест: для очереди знакомства. */
+function allPlayersBySeat(state: GameState): string[] {
+  return [...state.players]
+    .sort((left, right) => left.seat - right.seat)
+    .map((player) => player.id);
+}
+
+/** Публичное событие очереди знакомства (Д-1…Д-3). */
+function emitGreetingTurn(state: GameState, out: DomainEvent[]): void {
+  const greeting = state.greeting;
+  if (!greeting) {
+    return;
+  }
+  const speaker = playerById(state, greeting.speakers[greeting.speakerIndex] ?? '');
+  emitEvent(
+    state,
+    out,
+    publicEvent('greeting_turn', {
+      roundNo: state.round,
+      mode: greeting.mode,
+      speakers: greeting.speakers
+        .map((id) => playerById(state, id)?.seat ?? 0)
+        .filter((seat) => seat > 0),
+      speakerSeat: greeting.mode === 'intro' ? speaker?.seat ?? null : null,
+      speakerNick: greeting.mode === 'intro' ? speaker?.nick ?? null : null,
+      index: greeting.speakerIndex,
+      total: greeting.speakers.length,
+      deadlineAt: greeting.deadlineAt,
+    }),
+  );
+}
+
+/** Вход в знакомство по очереди (Д-1): первый игрок и таймер его представления. */
+function enterGreeting(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+  state.greeting = {
+    mode: 'intro',
+    speakers: allPlayersBySeat(state),
+    speakerIndex: 0,
+    deadlineAt: computeDeadline('greeting', timing),
+  };
+  enterPhase(state, out, 'greeting', timing, { greetingMode: 'intro' });
+  // Длительность и дедлайн знакомства живут в состоянии очереди.
+  state.deadlineAt = state.greeting.deadlineAt;
+  const phaseEvent = out.at(-1);
+  if (phaseEvent?.type === 'phase_changed') {
+    phaseEvent.payload.deadlineAt = state.deadlineAt;
+  }
+  emitGreetingTurn(state, out);
+}
+
+/** Публичное событие очереди дневных ходов (Д-5…Д-7). */
+function emitDayTurn(state: GameState, out: DomainEvent[]): void {
+  const turn = state.dayTurn;
+  if (!turn) {
+    return;
+  }
+  const speaker = playerById(state, turn.speakers[turn.speakerIndex] ?? '');
+  emitEvent(
+    state,
+    out,
+    publicEvent('day_turn', {
+      roundNo: state.round,
+      speakers: turn.speakers
+        .map((id) => playerById(state, id)?.seat ?? 0)
+        .filter((seat) => seat > 0),
+      speakerSeat: speaker?.seat ?? null,
+      speakerNick: speaker?.nick ?? null,
+      index: turn.speakerIndex,
+      total: turn.speakers.length,
+      isLast: turn.speakerIndex + 1 >= turn.speakers.length,
+    }),
+  );
 }
 
 function enterMorning(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
@@ -304,7 +385,17 @@ function enterDay(state: GameState, out: DomainEvent[], timing: PhaseTiming): vo
   state.defense = null;
   state.vote = null;
   state.voteSpeech = null;
+  state.dayTurn = state.settings.turnMode
+    ? {
+        speakers: state.players
+          .filter((player) => player.alive)
+          .sort((left, right) => left.seat - right.seat)
+          .map((player) => player.id),
+        speakerIndex: 0,
+      }
+    : null;
   enterPhase(state, out, 'day', timing);
+  emitDayTurn(state, out);
 }
 
 /** Уникальные выставленные кандидаты: живые, по возрастанию мест. */
@@ -332,6 +423,7 @@ function enterVote(
   state.nominations = [];
   state.defense = null;
   state.voteSpeech = null;
+  state.dayTurn = null;
   state.vote = {
     ballotNo: 1,
     doubleExile,
@@ -374,6 +466,7 @@ function emitDefense(state: GameState, out: DomainEvent[]): void {
 
 /** Вход в фазу оправданий выставленных; без выставленных — сразу голосование по всем живым. */
 function enterDefense(state: GameState, out: DomainEvent[], timing: PhaseTiming): void {
+  state.dayTurn = null;
   const candidates = nominationCandidates(state);
   if (candidates.length === 0) {
     enterVote(state, out, timing, null);
@@ -547,6 +640,7 @@ function finalizeVote(state: GameState, out: DomainEvent[], timing: PhaseTiming)
     emitEvent(state, out, publicEvent('double_exile_queued', { nextRound: state.round + 1 }));
   }
   const eliminatedId = result.eliminatedId;
+  state.dayTurn = null;
   const eliminated = eliminatedId ? playerById(state, eliminatedId) : undefined;
   let winner: Winner | null = null;
   if (eliminated) {
@@ -629,18 +723,31 @@ function handleSpeech(
   original: GameState,
 ): CommandResult {
   const allowed =
+    state.phase === 'greeting' ||
     state.phase === 'day' ||
     state.phase === 'defense' ||
     state.phase === 'vote_speech' ||
     state.phase === 'last_word';
   if (!allowed) {
-    return reject(original, 'E_NOT_YOUR_TURN', 'Реплики звучат только днём, в оправдательной речи и последнем слове');
+    return reject(original, 'E_NOT_YOUR_TURN', 'Реплики звучат в знакомстве, днём, в оправдательной речи и последнем слове');
   }
   const actor = playerById(state, command.actorId);
   if (!actor) {
     return reject(original, 'E_FORBIDDEN', 'Игрок не найден');
   }
-  if (state.phase === 'last_word') {
+  if (state.phase === 'greeting' && state.greeting) {
+    // Д-1/Д-3: в представлении говорит только текущий игрок, в обсуждении — все живые.
+    if (state.greeting.mode === 'intro') {
+      const speakerId = state.greeting.speakers[state.greeting.speakerIndex];
+      if (!speakerId || speakerId !== actor.id) {
+        return reject(original, 'E_FORBIDDEN', 'Сейчас представляется другой игрок');
+      }
+    } else if (state.greeting.mode === 'ready') {
+      return reject(original, 'E_NOT_YOUR_TURN', 'Сначала начните общее обсуждение');
+    } else if (!actor.alive) {
+      return reject(original, 'E_FORBIDDEN', 'Выбывший игрок не говорит');
+    }
+  } else if (state.phase === 'last_word') {
     if (!state.lastWord || state.lastWord.playerId !== actor.id) {
       return reject(original, 'E_FORBIDDEN', 'Сейчас говорит другой игрок');
     }
@@ -651,6 +758,17 @@ function handleSpeech(
     }
   } else if (!actor.alive) {
     return reject(original, 'E_FORBIDDEN', 'Выбывший игрок не говорит');
+  } else if (
+    state.phase === 'day' &&
+    state.dayTurn &&
+    !command.kind.startsWith('chat_')
+  ) {
+    // Д-6: ролевые реплики ботов днём звучат только на своём ходу; фразы чата
+    // комнаты (chat_*) может писать любой живой игрок в любой момент дня.
+    const speakerId = state.dayTurn.speakers[state.dayTurn.speakerIndex];
+    if (!speakerId || speakerId !== actor.id) {
+      return reject(original, 'E_NOT_YOUR_TURN', 'Сейчас ход другого игрока');
+    }
   }
   if (command.kind === 'sheriff_found_mafia' || command.kind === 'sheriff_found_civilian') {
     if (command.targetSeat === null) {
@@ -667,7 +785,9 @@ function handleSpeech(
         event.payload.actorId === actor.id &&
         event.payload.kind === command.kind,
     );
-  if (repeated) {
+  // Фразы чата можно писать несколько раз за фазу (Д-9).
+  const chatRepeatable = command.kind.startsWith('chat_');
+  if (repeated && !chatRepeatable) {
     return reject(original, 'E_ALREADY_ACTED', 'Эта реплика уже произнесена в этой фазе');
   }
   const out: DomainEvent[] = [];
@@ -735,9 +855,14 @@ function handleNext(state: GameState, out: DomainEvent[], command: Extract<Comma
   const timing: PhaseTiming = { now: command.now, deadlineAt: command.deadlineAt };
   switch (state.phase) {
     case 'dealing':
-      enterPhase(state, out, 'greeting', timing);
+      if (state.settings.turnMode) {
+        enterGreeting(state, out, timing);
+      } else {
+        enterPhase(state, out, 'greeting', timing);
+      }
       return { state, events: out };
     case 'greeting':
+      // Кнопка ведущего «Начать первую ночь» (Д-2, Д-3).
       startNight(state, out, 1, timing);
       return { state, events: out };
     case 'morning':
@@ -781,6 +906,66 @@ function handleNext(state: GameState, out: DomainEvent[], command: Extract<Comma
     default:
       return reject(state, 'E_STATE_INVALID', `Переход недоступен в фазе ${state.phase}`);
   }
+}
+
+/** Д-2: «Передать ход другому игроку» / «Общее обсуждение» в знакомстве. */
+function handleGreetingNext(
+  state: GameState,
+  out: DomainEvent[],
+  command: Extract<Command, { type: 'greeting_next' }>,
+): CommandResult {
+  if (state.phase !== 'greeting' || !state.greeting) {
+    return reject(state, 'E_NOT_YOUR_TURN', 'Очередь знакомства доступна только в фазе знакомства');
+  }
+  const greeting = state.greeting;
+  const timing: PhaseTiming = { now: command.now, deadlineAt: command.deadlineAt };
+  if (greeting.mode === 'intro') {
+    if (greeting.speakerIndex + 1 < greeting.speakers.length) {
+      greeting.speakerIndex += 1;
+      greeting.deadlineAt = computeDeadline('greeting', timing);
+      state.deadlineAt = greeting.deadlineAt;
+    } else {
+      // Все выступили: кнопка «Передать ход» меняется на «Общее обсуждение».
+      greeting.mode = 'ready';
+      greeting.deadlineAt = null;
+      state.deadlineAt = null;
+    }
+    emitGreetingTurn(state, out);
+    return { state, events: out };
+  }
+  if (greeting.mode === 'ready') {
+    greeting.mode = 'discussion';
+    greeting.deadlineAt = null;
+    state.deadlineAt = null;
+    emitGreetingTurn(state, out);
+    return { state, events: out };
+  }
+  return reject(state, 'E_STATE_INVALID', 'Общее обсуждение уже идёт');
+}
+
+/** Д-6/Д-7: «Следующий» в дне; после последнего живой очереди — оправдания/голосование. */
+function handleDayNext(
+  state: GameState,
+  out: DomainEvent[],
+  command: Extract<Command, { type: 'day_next' }>,
+): CommandResult {
+  if (state.phase !== 'day') {
+    return reject(state, 'E_NOT_YOUR_TURN', 'Команда доступна только в фазе дня');
+  }
+  const timing: PhaseTiming = { now: command.now, deadlineAt: command.deadlineAt };
+  const turn = state.dayTurn;
+  if (!turn || turn.speakers.length === 0) {
+    enterDefense(state, out, timing);
+    return { state, events: out };
+  }
+  if (turn.speakerIndex + 1 < turn.speakers.length) {
+    turn.speakerIndex += 1;
+    emitDayTurn(state, out);
+    return { state, events: out };
+  }
+  // После последнего живого игрока игра сама переходит к оправданиям (или голосованию).
+  enterDefense(state, out, timing);
+  return { state, events: out };
 }
 
 function handleMafiaShot(
@@ -932,6 +1117,8 @@ function handleNominate(
   if (!actor || !actor.alive) {
     return reject(original, 'E_FORBIDDEN', 'Выставляют только живые игроки');
   }
+  // Этап 1.3.1: выставлять кандидатов может любой живой игрок в любой момент
+  // дня (очередь ходов регулирует только порядок речей).
   if (!Array.isArray(command.targetSeats)) {
     return reject(original, 'E_TARGET_INVALID', 'Ожидается список номеров');
   }
@@ -1105,6 +1292,13 @@ function handlePhaseTimeout(
     out,
     hostEvent('phase_timeout', { phase: state.phase, phaseId: state.phaseId, deadlineAt: state.deadlineAt }),
   );
+  if (state.phase === 'greeting') {
+    // Д-1: время представления вышло — слово переходит следующему игроку.
+    if (!state.greeting || state.greeting.mode !== 'intro') {
+      return reject(original, 'E_STATE_INVALID', 'Таймаут доступен только во время представления');
+    }
+    return handleGreetingNext(state, out, { type: 'greeting_next', now: command.now });
+  }
   if (state.phase === 'defense') {
     advanceDefense(state, out, { now: command.now });
     return { state, events: out };
@@ -1286,6 +1480,10 @@ export function applyCommand(state: GameState, command: Command): CommandResult 
       return handleDayTimerExpire(next, command, state);
     case 'speech':
       return handleSpeech(next, command, state);
+    case 'greeting_next':
+      return handleGreetingNext(next, out, command);
+    case 'day_next':
+      return handleDayNext(next, out, command);
     case 'pause': {
       next.paused = command.paused;
       if (command.paused && next.dayTimer && !next.dayTimer.expired) {
@@ -1308,6 +1506,8 @@ export function applyCommand(state: GameState, command: Command): CommandResult 
       next.phaseId = phaseIdFor(next.gameId, next.round, 'finished');
       next.deadlineAt = null;
       next.dayTimer = null;
+      next.greeting = null;
+      next.dayTurn = null;
       next.lastWord = null;
       emitEvent(next, out, publicEvent('game_aborted', { reason: 'host_aborted' }));
       return { state: next, events: out };

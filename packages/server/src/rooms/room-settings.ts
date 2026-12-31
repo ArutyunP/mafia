@@ -10,6 +10,8 @@ export interface RoomSettingsData extends Settings {
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettingsData = {
   ...DEFAULT_SETTINGS,
+  // Этап 1.3: новые комнаты играют с очередью ходов в знакомстве и дне.
+  turnMode: true,
   composition: null,
 };
 
@@ -52,6 +54,7 @@ export function parseRoomSettings(raw: string): RoomSettingsData {
     ),
     highlightAction: pickBoolean(record.highlightAction, DEFAULT_SETTINGS.highlightAction),
     vibration: pickBoolean(record.vibration, DEFAULT_SETTINGS.vibration),
+    turnMode: pickBoolean(record.turnMode, true),
     composition: isComposition(record.composition) ? record.composition : null,
   };
 }
@@ -64,5 +67,6 @@ export function settingsPart(settings: RoomSettingsData): Settings {
     revealEliminatedRole: settings.revealEliminatedRole,
     highlightAction: settings.highlightAction,
     vibration: settings.vibration,
+    turnMode: settings.turnMode ?? true,
   };
 }

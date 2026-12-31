@@ -3,6 +3,7 @@ import type {
   Ack,
   AckResult,
   ActionAcceptedPayload,
+  ActionOptionsPayload,
   BotProfile,
   CardRequestResult,
   CardRevealResult,
@@ -26,6 +27,7 @@ import type {
   RoomStatePayload,
   ServerToClientEvents,
   Settings,
+  SpeechPayload,
   VoteCastPayload,
   VoteResultPayload,
 } from '../api/protocol';
@@ -79,6 +81,15 @@ export interface LobbyRawSocket {
   ): void;
   emitHostReorder(order: string[], ack: Ack<RoomStatePayload>): void;
   emitHostNext(ack: Ack<PhaseChangedPayload>): void;
+  emitHostGreetingNext?(ack: Ack<PhaseChangedPayload>): void;
+  emitHostDayNext?(ack: Ack<PhaseChangedPayload>): void;
+  emitDayPass?(ack: Ack<PhaseChangedPayload>): void;
+  emitSpeechPhrase?(
+    phraseId: string,
+    targetSeat: number | null,
+    ack: Ack<SpeechPayload>,
+  ): void;
+  emitActionState?(ack: Ack<ActionOptionsPayload | null>): void;
   emitHostOverrideAction?(
     phaseId: string,
     playerId: string,
@@ -233,6 +244,21 @@ export function createSocketIoAdapter(url: string, token: string | null): LobbyR
     },
     emitHostNext(ack): void {
       socket.emit('host:next', ack);
+    },
+    emitHostGreetingNext(ack): void {
+      socket.emit('host:greeting_next', ack);
+    },
+    emitHostDayNext(ack): void {
+      socket.emit('host:day_next', ack);
+    },
+    emitDayPass(ack): void {
+      socket.emit('day:pass', ack);
+    },
+    emitSpeechPhrase(phraseId, targetSeat, ack): void {
+      socket.emit('speech:phrase', { phraseId, targetSeat }, ack);
+    },
+    emitActionState(ack): void {
+      socket.emit('action:state', ack);
     },
     emitHostOverrideAction(phaseId, playerId, targetSeat, ack): void {
       socket.emit('host:override_action', { phaseId, playerId, targetSeat }, ack);
@@ -503,6 +529,54 @@ export class LobbySocket {
 
   hostNext(): Promise<AckResult<PhaseChangedPayload>> {
     return this.request((ack) => this.raw.emitHostNext(ack));
+  }
+
+  /** Этап 1.3 (Д-2): «Передать ход» / «Общее обсуждение» в знакомстве. */
+  hostGreetingNext(): Promise<AckResult<PhaseChangedPayload>> {
+    const raw = this.raw;
+    if (!raw.emitHostGreetingNext) {
+      return Promise.resolve({ ok: false, error: offlineError('Передача хода недоступна') });
+    }
+    return this.request((ack) => raw.emitHostGreetingNext!(ack));
+  }
+
+  /** Этап 1.3 (Д-6, Д-7): «Следующий» в дне. */
+  hostDayNext(): Promise<AckResult<PhaseChangedPayload>> {
+    const raw = this.raw;
+    if (!raw.emitHostDayNext) {
+      return Promise.resolve({ ok: false, error: offlineError('Передача хода недоступна') });
+    }
+    return this.request((ack) => raw.emitHostDayNext!(ack));
+  }
+
+  /** Этап 1.3.1: текущий говорящий сам завершает свой ход в дне. */
+  dayPass(): Promise<AckResult<PhaseChangedPayload>> {
+    const raw = this.raw;
+    if (!raw.emitDayPass) {
+      return Promise.resolve({ ok: false, error: offlineError('Передача хода недоступна') });
+    }
+    return this.request((ack) => raw.emitDayPass!(ack));
+  }
+
+  /** Этап 1.3 (Д-8, Д-9): фраза чата комнаты в свою речь. */
+  speechPhrase(
+    phraseId: string,
+    targetSeat: number | null,
+  ): Promise<AckResult<SpeechPayload>> {
+    const raw = this.raw;
+    if (!raw.emitSpeechPhrase) {
+      return Promise.resolve({ ok: false, error: offlineError('Фразы чата недоступны') });
+    }
+    return this.request((ack) => raw.emitSpeechPhrase!(phraseId, targetSeat, ack));
+  }
+
+  /** Этап 1.3 (Д-10): запросить свои опции ночного действия без перезагрузки. */
+  actionState(): Promise<AckResult<ActionOptionsPayload | null>> {
+    const raw = this.raw;
+    if (!raw.emitActionState) {
+      return Promise.resolve({ ok: true, data: null });
+    }
+    return this.request((ack) => raw.emitActionState!(ack));
   }
 
   hostOverrideAction(

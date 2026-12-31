@@ -3,8 +3,10 @@ import type {
   ActionOptionsPayload,
   CardViewMode,
   CheckResultPayload,
+  DayTurnPayload,
   DefensePayload,
   ErrorPayload,
+  GreetingTurnPayload,
   GameFinishedPayload,
   LastWordPayload,
   MafiaHintPayload,
@@ -23,6 +25,7 @@ import type {
   VoteStatePayload,
 } from '../api/protocol';
 import { CardPanel } from '../components/CardPanel';
+import { ChatPhrasePanel } from '../components/ChatPhrasePanel';
 import { CheckAnswerBanner } from '../components/CheckAnswerBanner';
 import {
   DayPanel,
@@ -115,8 +118,6 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
   const [card, setCard] = useState<PlayerCardState | null>(null);
   const [mafiaTeam, setMafiaTeam] = useState<MafiaTeamPayload | null>(null);
   const [livePhase, setLivePhase] = useState<PhaseChangedPayload | null>(null);
-  const [denied, setDenied] = useState(false);
-  const [requesting, setRequesting] = useState(false);
   const [options, setOptions] = useState<ActionOptionsPayload | null>(null);
   const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
   const [acceptedSeat, setAcceptedSeat] = useState<number | null>(null);
@@ -136,6 +137,10 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
   const [myVote, setMyVote] = useState<VoteCastPayload | null>(null);
   const [votedRound, setVotedRound] = useState<number | null>(null);
   const [daySpeaker, setDaySpeaker] = useState<number | null>(null);
+  const [greetingTurn, setGreetingTurn] = useState<GreetingTurnPayload | null>(null);
+  const [dayTurn, setDayTurn] = useState<DayTurnPayload | null>(null);
+  const [aliveSnapshot, setAliveSnapshot] = useState<number[]>([]);
+  const [speechBusy, setSpeechBusy] = useState(false);
   const [casting, setCasting] = useState(false);
   const [finished, setFinished] = useState<GameFinishedPayload | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -189,6 +194,8 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
         setVotedRound(null);
         setMorning(null);
         setEliminated(null);
+        setGreetingTurn(null);
+        setDayTurn(null);
         setPhase('started');
       }
     });
@@ -222,24 +229,14 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
       setMyVote(null);
       setVotedRound(null);
       setDaySpeaker(null);
+      setGreetingTurn(null);
+      setDayTurn(null);
       setPhase('lobby');
     });
     const offRole = socket.on('role:assigned', (payload) => {
       if (!cancelled) {
         setRole(payload);
       }
-    });
-    const offRepeat = socket.on('role:repeat', (payload) => {
-      if (cancelled) {
-        return;
-      }
-      setRole(payload);
-      setDenied(false);
-      setCard((current) => ({
-        ...(current ?? EMPTY_CARD),
-        granted: true,
-        pending: false,
-      }));
     });
     const offTeam = socket.on('mafia:team', (payload) => {
       if (!cancelled) {
@@ -277,10 +274,15 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
         }
         if (payload.phase !== 'day') {
           setDaySpeaker(null);
+          setDayTurn(null);
+        }
+        if (payload.phase !== 'greeting') {
+          setGreetingTurn(null);
         }
         if (payload.phase === 'night_intro') {
           setMorning(null);
           setEliminated(null);
+          setAliveSnapshot([]);
         }
         // §4.6.5: в `remote` фразы и музыка звучат на каждом устройстве.
         const scenario = remotePhaseAudio(remoteRef.current, payload.phase, {
@@ -351,6 +353,30 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
     const offDaySpeaker = socket.on('day:speaker', (payload) => {
       if (!cancelled) {
         setDaySpeaker(payload.speakerSeat);
+      }
+    });
+    const offGreetingTurn = socket.on('greeting:turn', (payload) => {
+      if (cancelled) {
+        return;
+      }
+      setGreetingTurn(payload);
+      // Д-1: голосом объявляем номер игрока; в remote — на каждом устройстве.
+      if (remoteRef.current && payload.mode === 'intro' && payload.speakerSeat !== null) {
+        const number = `n${String(payload.speakerSeat).padStart(2, '0')}`;
+        const delay = payload.index === 0 ? 8_200 : 0;
+        window.setTimeout(() => {
+          if (!cancelled) {
+            audioEngine.playSequence(['P14a', number], { gapMs: 120, duck: true });
+          }
+        }, delay);
+      }
+    });
+    const offDayTurn = socket.on('day:turn', (payload) => {
+      if (!cancelled) {
+        setDayTurn(payload);
+        // Снимок живых на день: нужен для выбора цели фраз чата в оправданиях
+        // и последнем слове, когда очередь дня уже снята.
+        setAliveSnapshot(payload.speakers);
       }
     });
     const offVoteResult = socket.on('vote:result', (payload) => {
@@ -424,17 +450,6 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
     const offAborted = socket.on('game:aborted', () => {
       // P20 играет обработчик game:finished с winner='aborted'.
     });
-    const offDenied = socket.on('card:denied', () => {
-      if (cancelled) {
-        return;
-      }
-      setDenied(true);
-      setCard((current) => ({
-        ...(current ?? EMPTY_CARD),
-        pending: false,
-        granted: false,
-      }));
-    });
     const offError = socket.onError((payload) => {
       if (cancelled) {
         return;
@@ -496,7 +511,6 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
       offStarted();
       offNewGame();
       offRole();
-      offRepeat();
       offTeam();
       offPhase();
       offOptions();
@@ -506,6 +520,8 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
       offEliminated();
       offVoteState();
       offDaySpeaker();
+      offGreetingTurn();
+      offDayTurn();
       offVoteResult();
       offVoteSpeech();
       offNominations();
@@ -515,7 +531,6 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
       offHint();
       offFinished();
       offAborted();
-      offDenied();
       offError();
       socket.dispose();
     };
@@ -574,6 +589,8 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
     setMafiaHint(null);
     setMyVote(null);
     setVotedRound(null);
+    setGreetingTurn(null);
+    setDayTurn(null);
     setFinished(null);
     setPhase('entry');
     audioEngine.stopAll();
@@ -584,7 +601,7 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
     navigate('/');
   };
 
-  /** Показ карты подтверждает сервер: он же решает, первый это показ или повтор. */
+  /** Показ карты подтверждает сервер (счётчик для ведущего); лимитов и разрешений нет. */
   const revealCard = useCallback(
     async (holdMs: number): Promise<boolean> => {
       const current = cardRef.current ?? EMPTY_CARD;
@@ -595,7 +612,6 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
         return false;
       }
       setError(null);
-      setDenied(false);
       const { views, limit } = result.data;
       setCard({
         ...(cardRef.current ?? EMPTY_CARD),
@@ -603,7 +619,7 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
         limit,
         granted: false,
         pending: false,
-        canRequest: views > 0 && views < limit,
+        canRequest: false,
         retryAfterMs: 0,
       });
       return true;
@@ -611,24 +627,13 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
     [socket],
   );
 
-  const requestRepeat = async (): Promise<void> => {
-    if (requesting) {
-      return;
-    }
-    setRequesting(true);
+  /** Этап 1.3.1: текущий говорящий сам передаёт слово дальше. */
+  const passDayTurn = async (): Promise<void> => {
     setError(null);
-    const result = await socket.cardRequestRepeat();
-    setRequesting(false);
+    const result = await socket.dayPass();
     if (!result.ok) {
       setError(result.error);
-      return;
     }
-    setDenied(false);
-    setCard((current) => ({
-      ...(current ?? EMPTY_CARD),
-      pending: result.data.status === 'pending',
-      granted: result.data.status === 'granted',
-    }));
   };
 
   const submitAction = async (): Promise<void> => {
@@ -644,6 +649,20 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
       return;
     }
     setAcceptedSeat(result.data.targetSeat);
+  };
+
+  /** Этап 1.3 (Д-8, Д-9): фраза чата комнаты в свою речь; ответ придёт событием `speech`. */
+  const sendPhrase = async (phraseId: string, targetSeat: number | null): Promise<void> => {
+    if (speechBusy) {
+      return;
+    }
+    setSpeechBusy(true);
+    setError(null);
+    const result = await socket.speechPhrase(phraseId, targetSeat);
+    setSpeechBusy(false);
+    if (!result.ok) {
+      setError(result.error);
+    }
   };
 
   /** Выставление кандидатов в дне: пустой список — «воздержался». */
@@ -713,6 +732,77 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
   const myVoteForRound =
     voteState !== null && myVote !== null && myVote.roundNo === voteState.roundNo ? myVote : null;
   const votedInRound = voteState !== null && votedRound === voteState.roundNo;
+
+  // Этап 1.3 (Д-10): если по какой-то причине push `action:options` не дошёл,
+  // сами запрашиваем опции ночного действия при входе в свою подфазу и ещё раз
+  // с задержкой — интерфейс обновляется без перезагрузки страницы.
+  const actionKind = actionKindOfPhase(gamePhase);
+  const myActionPhase =
+    actionKind !== null &&
+    role !== null &&
+    ((actionKind === 'mafia_shot' && isMafiaRole(role.role)) ||
+      (actionKind === 'don_check' && role.role === 'don') ||
+      (actionKind === 'sheriff_check' && role.role === 'sheriff') ||
+      (actionKind === 'doctor_heal' && role.role === 'doctor'));
+  const hasFreshOptions = options !== null && gamePhase !== null && options.phase === gamePhase;
+
+  useEffect(() => {
+    if (!myActionPhase || hasFreshOptions || !gamePhase) {
+      return;
+    }
+    let cancelled = false;
+    const pull = async (): Promise<void> => {
+      const result = await socket.actionState();
+      if (cancelled || !result.ok || !result.data) {
+        return;
+      }
+      setOptions(result.data);
+      setSelectedSeat(result.data.selectedSeat);
+      setAcceptedSeat(result.data.selectedSeat);
+    };
+    void pull();
+    const timer = window.setTimeout(() => void pull(), 900);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [myActionPhase, hasFreshOptions, gamePhase, socket, livePhase?.phaseId]);
+
+  // Этап 1.3 (Д-8, Д-9): кому и когда доступен пульт фраз в свою речь.
+  const aliveSeatsForChat =
+    dayTurn?.speakers ??
+    greetingTurn?.speakers ??
+    voteState?.seats ??
+    nominations?.aliveSeats ??
+    (aliveSnapshot.length > 0
+      ? aliveSnapshot
+      : (room?.players ?? []).map((player) => player.seat));
+  const chatNickBySeat =
+    nominations?.nickBySeat ??
+    voteState?.nickBySeat ??
+    (room?.settings.playMode === 'remote'
+      ? Object.fromEntries((room?.players ?? []).map((player) => [String(player.seat), player.nick]))
+      : null);
+  const canChat =
+    seat !== null &&
+    ((gamePhase === 'greeting' &&
+      greetingTurn !== null &&
+      ((greetingTurn.mode === 'intro' && greetingTurn.speakerSeat === seat) ||
+        greetingTurn.mode === 'discussion')) ||
+      gamePhase === 'day' ||
+      (gamePhase === 'defense' && defense?.speakerSeat === seat) ||
+      (gamePhase === 'vote_speech' && voteSpeech?.speakerSeat === seat) ||
+      (gamePhase === 'last_word' && lastWord?.seat === seat));
+  const chatTitle =
+    gamePhase === 'defense'
+      ? 'Ваше оправдание: выберите фразу'
+      : gamePhase === 'vote_speech'
+        ? 'Ваша оправдательная речь'
+        : gamePhase === 'last_word'
+          ? 'Ваше последнее слово'
+          : gamePhase === 'greeting'
+            ? 'Ваше представление'
+            : 'Фраза в чат комнаты';
 
   return (
     <div className="app">
@@ -805,7 +895,9 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
                   />
                 )}
 
-                {gamePhase === 'greeting' && <GreetingPanel seat={seat} nick={nick} />}
+                {gamePhase === 'greeting' && (
+                  <GreetingPanel seat={seat} nick={nick} turn={greetingTurn} />
+                )}
 
                 {gamePhase === 'defense' && <DefensePanel defense={defense} mySeat={seat} />}
 
@@ -815,11 +907,23 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
 
                 {showLastWord && <LastWordPanel lastWord={lastWord} mySeat={seat} />}
 
-                {(gamePhase === 'day' ||
+                {(gamePhase === 'greeting' ||
+                  gamePhase === 'day' ||
                   gamePhase === 'defense' ||
                   gamePhase === 'vote' ||
                   gamePhase === 'vote_speech' ||
                   gamePhase === 'last_word') && <SpeechFeed speeches={speeches} />}
+
+                {canChat && (
+                  <ChatPhrasePanel
+                    mySeat={seat}
+                    aliveSeats={aliveSeatsForChat}
+                    nickBySeat={chatNickBySeat}
+                    busy={speechBusy}
+                    title={chatTitle}
+                    onSend={(phraseId, targetSeat) => void sendPhrase(phraseId, targetSeat)}
+                  />
+                )}
 
                 {gamePhase === 'morning' && (
                   <MorningPanel
@@ -835,6 +939,9 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
                     role={role.role}
                     morning={morning}
                     speakerSeat={daySpeaker}
+                    dayTurn={dayTurn}
+                    mySeat={seat}
+                    onPass={() => void passDayTurn()}
                   />
                 )}
 
@@ -924,14 +1031,7 @@ export function PlayerPage({ roomCode }: PlayerPageProps) {
               seat={seat}
               nick={nick}
               views={cardState.views}
-              limit={cardState.limit}
-              granted={cardState.granted}
-              pending={cardState.pending}
-              denied={denied}
-              retryAfterMs={cardState.retryAfterMs}
-              requesting={requesting}
               onReveal={revealCard}
-              onRequest={() => void requestRepeat()}
             />
           </div>
         )}

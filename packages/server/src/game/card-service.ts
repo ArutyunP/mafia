@@ -9,7 +9,10 @@ import type {
   PlayerCardState,
 } from '../protocol.js';
 
-/** Максимум показов карты за партию: первый и два повтора по разрешению. */
+/**
+ * Историческое значение поля `limit` в протоколе (оставлено для совместимости).
+ * С этапа 1.3.1 карту можно открывать в любой момент без ограничений.
+ */
 export const CARD_VIEW_LIMIT = 3;
 const MIN_HOLD_MS = 0;
 
@@ -54,7 +57,10 @@ export class CardService {
     };
   }
 
-  /** Фиксирует показ карты; первый показ бесплатный, остальные — по разрешению. */
+  /**
+   * Фиксирует показ карты. С этапа 1.3.1 показ не ограничен: игрок сам открывает
+   * карту в любой момент, без запроса и разрешения ведущего.
+   */
   reveal(
     roomId: string,
     code: string,
@@ -70,28 +76,7 @@ export class CardService {
     const game = this.requireRunning(roomId);
     this.requireGamePlayer(game.id, playerId);
     const rows = this.options.cardViewRepo.listForPlayer(game.id, playerId);
-    if (rows.length >= CARD_VIEW_LIMIT) {
-      throw new ServerError(
-        'E_CARD_LIMIT_REACHED',
-        `Лимит показов карты исчерпан: ${CARD_VIEW_LIMIT} за партию`,
-      );
-    }
     const mode: CardViewMode = rows.length === 0 ? 'first' : 'repeat';
-    if (mode === 'repeat') {
-      const key = cardKey(game.id, playerId);
-      const available = this.grants.get(key) ?? 0;
-      if (available <= 0) {
-        throw new ServerError(
-          'E_FORBIDDEN',
-          'Повторный просмотр не разрешён ведущим',
-        );
-      }
-      if (available === 1) {
-        this.grants.delete(key);
-      } else {
-        this.grants.set(key, available - 1);
-      }
-    }
 
     this.options.cardViewRepo.create({
       gameId: game.id,

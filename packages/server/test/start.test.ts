@@ -123,7 +123,9 @@ describe('старт партии', () => {
     await unwrap(startGame(lobby.host));
 
     const greeting = await unwrap(hostNext(lobby.host));
-    expect(greeting).toMatchObject({ phase: 'greeting', roundNo: 0, deadlineAt: null });
+    // Этап 1.3 (Д-1): знакомство идёт по очереди, и на представление идёт время.
+    expect(greeting).toMatchObject({ phase: 'greeting', roundNo: 0 });
+    expect(greeting.deadlineAt).not.toBeNull();
 
     const night = await unwrap(hostNext(lobby.host));
     expect(night).toMatchObject({ phase: 'night_intro', roundNo: 1 });

@@ -41,6 +41,8 @@ export interface Settings {
   revealEliminatedRole: boolean;
   highlightAction: boolean;
   vibration: boolean;
+  /** Этап 1.3: знакомство и день идут по очереди ходов. */
+  turnMode?: boolean;
 }
 
 /** `mafia` — общее число чёрных, включая дона (§4.2.2). */
@@ -109,7 +111,17 @@ export type SpeechKind =
   | 'accuse_suspicious'
   | 'defend_ally'
   | 'support_sheriff'
-  | 'support_doctor';
+  | 'support_doctor'
+  | 'greeting_intro'
+  | 'greeting_suspicion'
+  | 'analyze_suspicious'
+  | 'chat_defend'
+  | 'chat_accuse'
+  | 'chat_assert'
+  | 'chat_analyze'
+  | 'chat_doubt'
+  | 'chat_support'
+  | 'chat_other';
 
 export interface MeView {
   id: string;
@@ -405,7 +417,30 @@ export interface LastWordPayload {
   durationSec: number;
 }
 
-/** `speech` — реплика бота в общей ленте (§4.11.3). */
+/** `greeting:turn` — очередь знакомства (этап 1.3, Д-1…Д-3). */
+export interface GreetingTurnPayload {
+  roundNo: number;
+  mode: 'intro' | 'ready' | 'discussion';
+  speakers: number[];
+  speakerSeat: number | null;
+  speakerNick: string | null;
+  index: number;
+  total: number;
+  deadlineAt: number | null;
+}
+
+/** `day:turn` — очередь дневных ходов (этап 1.3, Д-5…Д-7). */
+export interface DayTurnPayload {
+  roundNo: number;
+  speakers: number[];
+  speakerSeat: number | null;
+  speakerNick: string | null;
+  index: number;
+  total: number;
+  isLast: boolean;
+}
+
+/** `speech` — реплика в общей ленте (§4.11.3): боты и фразы чата игроков. */
 export interface SpeechPayload {
   seat: number;
   nick: string;
@@ -618,6 +653,15 @@ export interface ClientToServerEvents {
   ) => void;
   'host:reorder': (payload: { order: string[] }, ack: Ack<RoomStatePayload>) => void;
   'host:next': (ack: Ack<PhaseChangedPayload>) => void;
+  'host:greeting_next': (ack: Ack<PhaseChangedPayload>) => void;
+  'host:day_next': (ack: Ack<PhaseChangedPayload>) => void;
+  /** Этап 1.3.1: текущий говорящий сам завершает свой ход в дне. */
+  'day:pass': (ack: Ack<PhaseChangedPayload>) => void;
+  'speech:phrase': (
+    payload: { phraseId: string; targetSeat: number | null },
+    ack: Ack<SpeechPayload>,
+  ) => void;
+  'action:state': (ack: Ack<ActionOptionsPayload | null>) => void;
   'host:override_action': (
     payload: { phaseId: string; playerId: string; targetSeat: number | null },
     ack: Ack<HostActionsStatePayload>,
@@ -683,6 +727,8 @@ export interface ServerToClientEvents {
   'mafia:hint': (payload: MafiaHintPayload) => void;
   'day:timer': (payload: DayTimerPayload) => void;
   'day:speaker': (payload: DaySpeakerPayload) => void;
+  'greeting:turn': (payload: GreetingTurnPayload) => void;
+  'day:turn': (payload: DayTurnPayload) => void;
   'player:eliminated': (payload: PlayerEliminatedPayload) => void;
   'game:finished': (payload: GameFinishedPayload) => void;
   'game:aborted': (payload: { reason: string }) => void;

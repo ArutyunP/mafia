@@ -645,6 +645,10 @@ export class BotService {
   private readonly setTimer: (callback: () => void, ms: number) => Timer;
   private readonly clearTimer: (timer: Timer) => void;
   private unsubscribe: Array<() => void> = [];
+  /** Этап 1.3: уже выступившие боты в знакомстве и дне (ключ хода). */
+  private readonly greetingSpeakerKeys = new Map<string, string>();
+  private readonly greetingDiscussionKeys = new Map<string, string>();
+  private readonly dayTurnKeys = new Map<string, string>();
 
   constructor(
     private readonly gameService: GameService,
@@ -765,7 +769,17 @@ export class BotService {
           this.schedule(roomId, 250, () => this.actNightRole(roomId, code));
         }
         break;
+      case 'greeting': {
+        // Этап 1.3 (Д-3): представление ботов по очереди и общее обсуждение.
+        this.planGreeting(roomId, code, state);
+        break;
+      }
       case 'day': {
+        if (state.settings.turnMode) {
+          // Этап 1.3 (Д-5…Д-7): бот говорит и выставляет кандидатов на своём ходу.
+          this.planDayTurn(roomId, code, state);
+          break;
+        }
         const pendingChecks = this.unannouncedSheriffChecks(state);
         // Б-36: мирные проверки шериф может отложить; объявляет, если нашёл
         // мафию, уже вскрывался или ему угрожает выставление.
@@ -831,6 +845,310 @@ export class BotService {
       default:
         break;
     }
+  }
+
+  // ----- знакомство и день по очереди (этап 1.3) -----
+
+  /**
+   * Д-1/Д-3: в знакомстве бот представляется, когда ему передали слово;
+   * в общем обсуждении 1–2 бота могут высказать подозрение о другом игроке.
+   */
+  private planGreeting(roomId: string, code: string, state: GameState): void {
+    const greeting = state.greeting;
+    if (!greeting) {
+      return;
+    }
+    if (greeting.mode === 'intro') {
+      const speakerId = greeting.speakers[greeting.speakerIndex];
+      const speaker = state.players.find((player) => player.id === speakerId);
+      if (!speaker || !speaker.isBot || !speaker.alive) {
+        return;
+      }
+      const key = `${state.phaseId}:${greeting.speakerIndex}`;
+      if (this.greetingSpeakerKeys.get(roomId) === key) {
+        return;
+      }
+      this.greetingSpeakerKeys.set(roomId, key);
+      this.schedule(roomId, 900, () => {
+        const fresh = this.gameService.botContext(roomId);
+        if (
+          !fresh ||
+          fresh.state.phase !== 'greeting' ||
+          fresh.state.greeting?.mode !== 'intro' ||
+          fresh.state.greeting.speakerIndex !== greeting.speakerIndex
+        ) {
+          return;
+        }
+        const actor = fresh.state.players.find((player) => player.id === speaker.id);
+        if (!actor || !actor.isBot || !actor.alive) {
+          return;
+        }
+        // Голосом номер игрока объявляет событие `greeting:turn` (P14a + число);
+        // реплика бота идёт текстом в ленту, чтобы не дублировать озвучку.
+        const text = `Привет! Я игрок №${actor.seat}, ${actor.nick}. Приятно познакомиться!`;
+        try {
+          this.gameService.speak(roomId, code, actor.id, 'greeting_intro', null, text, []);
+        } catch {
+          // Фаза уже сменилась.
+        }
+      });
+      return;
+    }
+    if (greeting.mode === 'discussion') {
+      if (this.greetingDiscussionKeys.get(roomId) === state.phaseId) {
+        return;
+      }
+      this.greetingDiscussionKeys.set(roomId, state.phaseId);
+      const bots = state.players
+        .filter((player) => player.isBot && player.alive)
+        .map((player) => ({
+          player,
+          order: hash(`${state.phaseId}:greeting-discussion:${player.id}`),
+        }))
+        .sort((left, right) => left.order - right.order)
+        .slice(0, 2)
+        .map((entry) => entry.player);
+      bots.forEach((bot, index) => {
+        this.schedule(roomId, 1200 + index * 1800, () => {
+          const fresh = this.gameService.botContext(roomId);
+          if (
+            !fresh ||
+            fresh.state.phase !== 'greeting' ||
+            fresh.state.greeting?.mode !== 'discussion'
+          ) {
+            return;
+          }
+          const actor = fresh.state.players.find(
+            (player) => player.id === bot.id && player.alive,
+          );
+          if (!actor) {
+            return;
+          }
+          const targetSeat = this.turnSuspicionTarget(fresh.state, actor);
+          if (targetSeat === null) {
+            return;
+          }
+          const script = speechScript(
+            'accuse_suspicious',
+            targetSeat,
+            this.variantFor(fresh.state, actor, 'greeting_suspicion', targetSeat),
+          );
+          try {
+            this.gameService.speak(
+              roomId,
+              code,
+              actor.id,
+              'greeting_suspicion',
+              targetSeat,
+              `После знакомства мне кажется подозрительным игрок №${targetSeat}. ${script.text}`,
+              script.phraseIds,
+            );
+          } catch {
+            // Фаза уже сменилась.
+          }
+        });
+      });
+    }
+  }
+
+  /** Д-5: самое подозрительное живое место по оценкам самого бота (без раскрытых положительных). */
+  private turnSuspicionTarget(state: GameState, actor: GamePlayer): number | null {
+    const alive = state.players
+      .filter((player) => player.alive && player.id !== actor.id)
+      .sort((left, right) => left.seat - right.seat);
+    if (alive.length === 0) {
+      return null;
+    }
+    const revealed = this.revealedPositiveSeats(state);
+    const pool = alive.filter((player) => !revealed.has(player.seat)).map((player) => player.seat);
+    const candidates = pool.length > 0 ? pool : alive.map((player) => player.seat);
+    const scores = beliefScores(state, actor);
+    return pickBySuspicion(
+      candidates,
+      scores,
+      'max',
+      `${state.phaseId}:${actor.id}:turn-suspicion`,
+    );
+  }
+
+  /**
+   * Д-5…Д-7: на своём ходу бот высказывается (подозрение и анализ, почему он так
+   * думает), выставляет кандидатов; если он последний живой — сам переводит день
+   * к оправданиям (или голосованию).
+   */
+  private planDayTurn(roomId: string, code: string, state: GameState): void {
+    const turn = state.dayTurn;
+    if (!turn) {
+      return;
+    }
+    const speakerId = turn.speakers[turn.speakerIndex];
+    const speaker = state.players.find((player) => player.id === speakerId);
+    if (!speaker || !speaker.alive || !speaker.isBot) {
+      return;
+    }
+    const key = `${state.phaseId}:${turn.speakerIndex}:${speaker.id}`;
+    if (this.dayTurnKeys.get(roomId) === key) {
+      return;
+    }
+    this.dayTurnKeys.set(roomId, key);
+    this.schedule(roomId, 1200, () => {
+      const ctx = this.gameService.botContext(roomId);
+      if (!ctx || ctx.state.phase !== 'day' || !ctx.state.dayTurn) {
+        return;
+      }
+      if (ctx.state.dayTurn.speakers[ctx.state.dayTurn.speakerIndex] !== speaker.id) {
+        return;
+      }
+      const actor = ctx.state.players.find((player) => player.id === speaker.id);
+      if (!actor || !actor.isBot || !actor.alive) {
+        return;
+      }
+      const spoken = this.phaseSpeeches(ctx.state)
+        .filter((item) => item.actorId === speaker.id)
+        .map((item) => item.kind);
+      // 1. Шериф-бот на своём ходу объявляет новые проверки (Б-14, Б-36).
+      if (actor.role === 'sheriff') {
+        const pending = this.unannouncedSheriffChecks(ctx.state);
+        if (pending.length > 0 && this.shouldAnnounceChecks(ctx.state, pending)) {
+          try {
+            this.speakDayFind(roomId, code);
+          } catch {
+            // Фаза уже сменилась.
+          }
+        }
+      }
+      // 2. Реплики хода: подозрение (озвучивается) и анализ, почему он так думает.
+      const afterSheriff = this.gameService.botContext(roomId);
+      if (
+        afterSheriff &&
+        afterSheriff.state.phase === 'day' &&
+        afterSheriff.state.dayTurn?.speakers[afterSheriff.state.dayTurn.speakerIndex] !== speaker.id
+      ) {
+        return;
+      }
+      let targetSeat: number | null = null;
+      if (afterSheriff && afterSheriff.state.phase === 'day') {
+        // Итог ночи: первый бот на своём ходу озвучивает, что случилось ночью,
+        // а каждый бот упоминает это в своём анализе (этап 1.3.1).
+        const morningEvent = [...afterSheriff.state.log]
+          .reverse()
+          .find((event) => event.type === 'morning_result' && event.round === afterSheriff.state.round);
+        const killedSeat =
+          morningEvent && typeof morningEvent.payload.killedSeat === 'number'
+            ? morningEvent.payload.killedSeat
+            : null;
+        const phaseSpoken = this.phaseSpeeches(afterSheriff.state);
+        const morningSpoken = phaseSpoken.some(
+          (item) =>
+            item.kind === 'morning_killed_news' ||
+            item.kind === 'morning_lucky' ||
+            item.kind === 'morning_quiet',
+        );
+        if (!morningSpoken) {
+          const kind = killedSeat !== null ? 'morning_killed_news' : 'morning_quiet';
+          const script = speechScript(
+            kind,
+            killedSeat,
+            this.variantFor(afterSheriff.state, actor, kind, killedSeat),
+          );
+          try {
+            this.gameService.speak(
+              roomId,
+              code,
+              actor.id,
+              kind,
+              killedSeat,
+              script.text,
+              script.phraseIds,
+            );
+          } catch {
+            // Реплика уже произнесена.
+          }
+        }
+        const nightLine =
+          killedSeat === null
+            ? 'Этой ночью никто не погиб. '
+            : `Этой ночью погиб игрок №${killedSeat}. `;
+        targetSeat = this.turnSuspicionTarget(afterSheriff.state, actor);
+        if (targetSeat !== null && !spoken.includes('accuse_suspicious')) {
+          const script = speechScript(
+            'accuse_suspicious',
+            targetSeat,
+            this.variantFor(afterSheriff.state, actor, 'accuse_suspicious', targetSeat),
+          );
+          try {
+            this.gameService.speak(
+              roomId,
+              code,
+              actor.id,
+              'accuse_suspicious',
+              targetSeat,
+              script.text,
+              script.phraseIds,
+            );
+          } catch {
+            // Реплика уже произнесена.
+          }
+        }
+        if (targetSeat !== null && !spoken.includes('analyze_suspicious')) {
+          const reasons = [
+            'он ведёт себя подозрительно и старается не привлекать внимания',
+            'он слишком настойчиво обвиняет других, будто переводит подозрение',
+            'его слова о роли звучат неубедительно',
+            'он мало участвует в обсуждении и не называет своих подозреваемых',
+          ];
+          const reason =
+            reasons[
+              hash(`${afterSheriff.state.phaseId}:${actor.id}:analyze:${targetSeat}`) %
+                reasons.length
+            ]!;
+          const text = `${nightLine}Я думаю, что игрок №${targetSeat} — мафия: ${reason}.`;
+          try {
+            this.gameService.speak(roomId, code, actor.id, 'analyze_suspicious', targetSeat, text, []);
+          } catch {
+            // Реплика уже произнесена.
+          }
+        } else if (targetSeat === null && !spoken.includes('analyze_suspicious')) {
+          const text = `${nightLine}Пока я никого не подозреваю: буду слушать, что говорят другие.`;
+          try {
+            this.gameService.speak(roomId, code, actor.id, 'analyze_suspicious', null, text, []);
+          } catch {
+            // Реплика уже произнесена.
+          }
+        }
+      }
+      // 3. Выставление кандидатов на своём ходу.
+      const beforeNomination = this.gameService.botContext(roomId);
+      if (
+        beforeNomination &&
+        beforeNomination.state.phase === 'day' &&
+        beforeNomination.state.dayTurn?.speakers[beforeNomination.state.dayTurn.speakerIndex] === speaker.id
+      ) {
+        if (!beforeNomination.state.nominations.some((item) => item.voterId === actor.id)) {
+          const targets = this.nominationTargetsFor(beforeNomination.state, actor);
+          try {
+            this.gameService.nominate(roomId, code, actor.id, targets);
+          } catch {
+            // Фаза уже сменилась.
+          }
+        }
+      }
+      // 4. Если бот — последний живой в очереди, игра сама переходит к оправданиям (Д-7).
+      const afterNomination = this.gameService.botContext(roomId);
+      if (
+        afterNomination &&
+        afterNomination.state.phase === 'day' &&
+        afterNomination.state.dayTurn &&
+        afterNomination.state.dayTurn.speakers[afterNomination.state.dayTurn.speakerIndex] === speaker.id &&
+        afterNomination.state.dayTurn.speakerIndex + 1 >= afterNomination.state.dayTurn.speakers.length
+      ) {
+        try {
+          this.gameService.dayNext(roomId, code);
+        } catch {
+          // Фаза уже сменилась.
+        }
+      }
+    });
   }
 
   // ----- ночь -----
@@ -2717,6 +3035,9 @@ export class BotService {
     this.clearNominationQueue(roomId);
     this.dayPlans.delete(roomId);
     this.recommendations.delete(roomId);
+    this.greetingSpeakerKeys.delete(roomId);
+    this.greetingDiscussionKeys.delete(roomId);
+    this.dayTurnKeys.delete(roomId);
   }
 }
 
